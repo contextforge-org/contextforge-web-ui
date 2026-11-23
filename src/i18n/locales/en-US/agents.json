@@ -71,7 +71,6 @@
   "agents.connect.manual.binding.label": "Protocol binding",
   "agents.connect.manual.binding.jsonrpc": "JSON-RPC",
   "agents.connect.manual.binding.http": "HTTP+JSON",
-  "agents.connect.manual.binding.httpUnsupported": "ContextForge calls agents over JSON-RPC. HTTP+JSON isn't supported yet.",
   "agents.connect.manual.version.label": "Protocol version",
   "agents.connect.manual.oauth.intro": "ContextForge gets a token with the OAuth 2.0 client credentials flow.",
   "agents.connect.manual.oauth.tokenUrl": "Token URL",
@@ -245,5 +244,15 @@
   "agents.skills.add.error.tagTooLong": "A tag can be at most 255 characters.",
   "agents.skills.add.error.tagMarkup": "Tags can't contain < or >.",
   "agents.skills.add.error.examplesTooLong": "An example prompt can be at most 8192 characters.",
-  "agents.skills.add.error.tooManySkills": "An agent can have at most 100 skills."
+  "agents.skills.add.error.tooManySkills": "An agent can have at most 100 skills.",
+  "agents.card.actions.edit": "Edit",
+  "agents.edit.title": "Edit {name}",
+  "agents.edit.save": "Save changes",
+  "agents.edit.saving": "Saving…",
+  "agents.edit.success": "Saved {name}.",
+  "agents.edit.error.save": "The agent could not be saved.",
+  "agents.edit.auth.current": "Uses {type}. The stored credential is not shown.",
+  "agents.edit.auth.noneStored": "No credential is stored.",
+  "agents.edit.auth.change": "Change credentials",
+  "agents.edit.auth.keep": "Keep the stored credential"
 }
