@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { AGENT_TEST_QUERY_MAX_LENGTH, AGENT_TEST_TIMEOUT_MS } from "@/config/agentTest";
 import { useAgentTest } from "@/hooks/useAgentTest";
+import { cn } from "@/lib/utils";
 import { AgentTestResult, STATUS_ROW } from "./AgentTestResult";
 
 interface AgentTryItTabProps {
@@ -55,8 +56,12 @@ export function AgentTryItTab({ agentId, protocolVersion }: AgentTryItTabProps) 
         ? "counter"
         : "hint";
 
-  const send = () => {
-    if (!test.isLoading) void test.run(query);
+  const [sendStartedRun, setSendStartedRun] = useState(false);
+
+  const send = (fromSend: boolean) => {
+    if (test.isLoading) return;
+    setSendStartedRun(fromSend);
+    void test.run(query);
   };
 
   return (
@@ -69,7 +74,7 @@ export function AgentTryItTab({ agentId, protocolVersion }: AgentTryItTabProps) 
           className="flex flex-col gap-2 rounded-xl border border-input p-2 focus-within:ring-2 focus-within:ring-ring"
           onSubmit={(event) => {
             event.preventDefault();
-            send();
+            send(true);
           }}
         >
           <Textarea
@@ -84,16 +89,16 @@ export function AgentTryItTab({ agentId, protocolVersion }: AgentTryItTabProps) 
               // Enter sends, as in a chat box; Shift+Enter starts a new line.
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
-                send();
+                send(true);
               }
             }}
-            className="min-h-10 resize-none rounded-none border-0 px-2 py-1 leading-5 text-foreground shadow-none [field-sizing:fixed] placeholder:text-muted-foreground focus-visible:ring-0 focus-visible:ring-offset-0"
+            className="min-h-10 resize-none rounded-none border-0 px-2 py-1 leading-5 text-foreground shadow-none [field-sizing:fixed] placeholder:text-neutral-400 focus-visible:ring-0 focus-visible:ring-offset-0 dark:placeholder:text-neutral-500"
           />
           <div className="flex justify-end">
             <Button
               type="submit"
               size="icon-xs"
-              className="rounded-sm"
+              className={cn("rounded-sm", !sendStartedRun && "disabled:opacity-100")}
               disabled={test.isLoading}
               aria-label={intl.formatMessage({ id: "agents.try.send" })}
             >
@@ -140,7 +145,11 @@ export function AgentTryItTab({ agentId, protocolVersion }: AgentTryItTabProps) 
             </Button>
           </div>
         ) : (
-          <AgentTestResult state={test} protocolVersion={protocolVersion} onRetest={send} />
+          <AgentTestResult
+            state={test}
+            protocolVersion={protocolVersion}
+            onRetest={() => send(false)}
+          />
         )}
       </div>
     </div>
