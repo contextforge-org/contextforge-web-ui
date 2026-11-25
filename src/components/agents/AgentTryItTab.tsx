@@ -40,10 +40,20 @@ export function AgentTryItTab({ agentId, protocolVersion }: AgentTryItTabProps) 
   const intl = useIntl();
   const fieldId = useId();
   const hintId = useId();
+  const counterId = useId();
   const [query, setQuery] = useState("");
   const test = useAgentTest(agentId);
   const elapsed = useElapsedWhile(test.isLoading);
   const hasResult = test.outcome !== null || test.failure !== null;
+
+  // One slot under the field, in this order of precedence.
+  const slot = test.isLoading
+    ? "running"
+    : hasResult
+      ? "result"
+      : query.length > 0
+        ? "counter"
+        : "hint";
 
   const send = () => {
     if (!test.isLoading) void test.run(query);
@@ -67,7 +77,7 @@ export function AgentTryItTab({ agentId, protocolVersion }: AgentTryItTabProps) 
             value={query}
             maxLength={AGENT_TEST_QUERY_MAX_LENGTH}
             rows={2}
-            aria-describedby={hasResult || test.isLoading ? undefined : hintId}
+            aria-describedby={slot === "hint" ? hintId : slot === "counter" ? counterId : undefined}
             placeholder={intl.formatMessage({ id: "agents.try.placeholder" })}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
@@ -92,16 +102,25 @@ export function AgentTryItTab({ agentId, protocolVersion }: AgentTryItTabProps) 
           </div>
         </form>
 
-        {!test.isLoading && !hasResult && (
+        {slot === "hint" && (
           <p id={hintId} className="text-[13px] leading-4 text-muted-foreground">
             {intl.formatMessage({ id: "agents.try.notice" })}
+          </p>
+        )}
+
+        {slot === "counter" && (
+          <p id={counterId} className="text-right text-xs leading-4 text-muted-foreground">
+            {intl.formatMessage(
+              { id: "agents.try.counter" },
+              { count: query.length, max: AGENT_TEST_QUERY_MAX_LENGTH },
+            )}
           </p>
         )}
       </div>
 
       {/* Mounted before the result arrives, or a screen reader would not announce it. */}
-      <div aria-live="polite" className="mt-6 empty:mt-0">
-        {test.isLoading ? (
+      <div aria-live="polite" className="mt-3 empty:mt-0">
+        {slot === "running" ? (
           <div className={`${STATUS_ROW} gap-3 text-[13px] leading-4`}>
             {/* A timer is not announced as it ticks, unlike a status region. */}
             <span role="timer" className="grid font-medium text-muted-foreground tabular-nums">
@@ -119,12 +138,6 @@ export function AgentTryItTab({ agentId, protocolVersion }: AgentTryItTabProps) 
               <CircleStop aria-hidden="true" />
               {intl.formatMessage({ id: "agents.try.cancel" })}
             </Button>
-            <span className="ml-auto text-xs font-normal text-muted-foreground">
-              {intl.formatMessage(
-                { id: "agents.try.counter" },
-                { count: query.length, max: AGENT_TEST_QUERY_MAX_LENGTH },
-              )}
-            </span>
           </div>
         ) : (
           <AgentTestResult state={test} protocolVersion={protocolVersion} onRetest={send} />
