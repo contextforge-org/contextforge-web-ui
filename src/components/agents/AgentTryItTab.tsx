@@ -5,13 +5,17 @@ import { ArrowUp, CircleStop } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { AGENT_TEST_QUERY_MAX_LENGTH } from "@/config/agentTest";
+import { AGENT_TEST_QUERY_MAX_LENGTH, AGENT_TEST_TIMEOUT_MS } from "@/config/agentTest";
 import { useAgentTest } from "@/hooks/useAgentTest";
-import { AgentTestResult, formatElapsed } from "./AgentTestResult";
+import { AgentTestResult, STATUS_ROW } from "./AgentTestResult";
 
 interface AgentTryItTabProps {
   agentId: string;
   protocolVersion?: string | null;
+}
+
+function formatTicking(ms: number): string {
+  return `${(ms / 1000).toFixed(1)}s`;
 }
 
 /** Counts up while a call is in flight. */
@@ -88,11 +92,28 @@ export function AgentTryItTab({ agentId, protocolVersion }: AgentTryItTabProps) 
           </div>
         </form>
 
+        {!test.isLoading && !hasResult && (
+          <p id={hintId} className="text-[13px] leading-4 text-muted-foreground">
+            {intl.formatMessage({ id: "agents.try.notice" })}
+          </p>
+        )}
+      </div>
+
+      {/* Mounted before the result arrives, or a screen reader would not announce it. */}
+      <div aria-live="polite" className="mt-6 empty:mt-0">
         {test.isLoading ? (
-          <div className="flex items-center gap-3 text-[13px] leading-4">
+          <div className={`${STATUS_ROW} gap-3 text-[13px] leading-4`}>
             {/* A timer is not announced as it ticks, unlike a status region. */}
-            <span role="timer" className="font-medium text-muted-foreground">
-              {intl.formatMessage({ id: "agents.try.elapsed" }, { time: formatElapsed(elapsed) })}
+            <span role="timer" className="grid font-medium text-muted-foreground tabular-nums">
+              <span aria-hidden="true" className="invisible col-start-1 row-start-1">
+                {intl.formatMessage(
+                  { id: "agents.try.elapsed" },
+                  { time: formatTicking(AGENT_TEST_TIMEOUT_MS) },
+                )}
+              </span>
+              <span className="col-start-1 row-start-1">
+                {intl.formatMessage({ id: "agents.try.elapsed" }, { time: formatTicking(elapsed) })}
+              </span>
             </span>
             <Button type="button" variant="ghost" size="xs" onClick={test.stopWaiting}>
               <CircleStop aria-hidden="true" />
@@ -106,17 +127,6 @@ export function AgentTryItTab({ agentId, protocolVersion }: AgentTryItTabProps) 
             </span>
           </div>
         ) : (
-          !hasResult && (
-            <p id={hintId} className="text-[13px] leading-4 text-muted-foreground">
-              {intl.formatMessage({ id: "agents.try.notice" })}
-            </p>
-          )
-        )}
-      </div>
-
-      {/* Mounted before the result arrives, or a screen reader would not announce it. */}
-      <div aria-live="polite" className="mt-6 empty:mt-0">
-        {!test.isLoading && (
           <AgentTestResult state={test} protocolVersion={protocolVersion} onRetest={send} />
         )}
       </div>
