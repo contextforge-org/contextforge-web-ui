@@ -247,6 +247,7 @@
   "agents.skills.add.error.tooManySkills": "Un agente puede tener como máximo 100 habilidades.",
   "agents.card.actions.edit": "Editar",
   "agents.edit.title": "Editar {name}",
+  "agents.edit.binding.automatic": "Automático (lo decide el gateway)",
   "agents.edit.save": "Guardar cambios",
   "agents.edit.saving": "Guardando…",
   "agents.edit.success": "Se guardó {name}.",
