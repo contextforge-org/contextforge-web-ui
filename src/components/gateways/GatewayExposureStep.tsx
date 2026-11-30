@@ -56,7 +56,7 @@ export function GatewayExposureStep({
         <ExposeComponentsForm
           gatewayId={gatewayId}
           gatewayName={data.name}
-          onCreatingChange={setIsCreating}
+          onSubmittingChange={setIsCreating}
           visibility={data.visibility ?? "private"}
           teamId={data.teamId ?? undefined}
         />
