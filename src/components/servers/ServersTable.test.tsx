@@ -42,6 +42,51 @@ describe("ServersTable", () => {
     vi.useRealTimers();
   });
 
+  it("offers exposure for a source with no virtual-server associations", async () => {
+    const user = userEvent.setup();
+    const onExpose = vi.fn();
+    const server = makeServer();
+    renderTable(
+      <ServersTable
+        servers={[server]}
+        isLoading={false}
+        unexposedGatewayIds={{ [server.id]: true }}
+        onExpose={onExpose}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Expose components for Test Server" }));
+    expect(onExpose).toHaveBeenCalledWith(server.id);
+  });
+
+  it.each(["exposed", "unknown", "no-permission", "needs-auth"])(
+    "does not offer exposure for %s sources",
+    (state) => {
+      const server = makeServer();
+      renderTable(
+        <ServersTable
+          servers={[server]}
+          isLoading={false}
+          unexposedGatewayIds={state === "unknown" ? {} : { [server.id]: state !== "exposed" }}
+          onExpose={state === "no-permission" ? undefined : vi.fn()}
+          oauthStatuses={
+            state === "needs-auth"
+              ? {
+                  [server.id]: {
+                    state: "ready",
+                    tokenStatus: "missing",
+                    status: { oauth_enabled: true },
+                  },
+                }
+              : {}
+          }
+        />,
+      );
+      expect(
+        screen.queryByRole("button", { name: "Expose components for Test Server" }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
   // ── Loading state ────────────────────────────────────────────────────────────
 
   it("renders a loading indicator when isLoading is true", () => {

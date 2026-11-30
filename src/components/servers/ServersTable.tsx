@@ -18,6 +18,8 @@ import { formatLocalDateTime } from "../../utils/formatDate";
 import { CopyButton } from "@/components/ui/copy-button";
 import { TruncatedText } from "@/components/ui/truncated-text";
 import type { OAuthStatusEntry } from "@/api/oauth";
+import { ExposeComponentsAction } from "@/components/gateways/ExposeComponentsAction";
+import { getServerAvailability } from "@/lib/serverStatus";
 import { ServerStatusIndicator } from "./ServerStatusIndicator";
 
 function getLastSeenValue(server: MCPServer): string | undefined {
@@ -48,6 +50,8 @@ function getVisibilityConfig(visibility: MCPServer["visibility"]) {
 }
 
 interface ServersTableProps {
+  unexposedGatewayIds?: Readonly<Record<string, boolean>>;
+  onExpose?: (id: string) => void;
   renderOAuthValidation?: (server: MCPServer, variant: "actions" | "result") => ReactNode;
   servers: MCPServer[];
   isLoading: boolean;
@@ -64,6 +68,8 @@ interface ServersTableProps {
 }
 
 export function ServersTable({
+  unexposedGatewayIds = {},
+  onExpose,
   servers,
   renderOAuthValidation,
   isLoading,
@@ -206,6 +212,19 @@ export function ServersTable({
                       onRetry={onRetryOAuthStatus && (() => onRetryOAuthStatus(server.id))}
                       compact
                     />
+                    {unexposedGatewayIds[server.id] &&
+                      onExpose &&
+                      ["active", "authorization_expiring"].includes(
+                        getServerAvailability(server, oauthStatuses?.[server.id]),
+                      ) && (
+                        <div className="mt-2">
+                          <ExposeComponentsAction
+                            gatewayId={server.id}
+                            name={server.name}
+                            onClick={() => onExpose(server.id)}
+                          />
+                        </div>
+                      )}
                     {renderOAuthValidation?.(server, "actions")}
                   </TableCell>
                   <TableCell className="px-4 py-2.5 text-right">

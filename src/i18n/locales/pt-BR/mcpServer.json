@@ -1,4 +1,8 @@
 {
+  "mcpServer.exposure.action": "Expor componentes",
+  "mcpServer.exposure.actionFor": "Expor componentes de {name}",
+  "mcpServer.exposure.loadError": "Não foi possível carregar este servidor MCP. Tente novamente.",
+  "mcpServer.exposure.back": "Voltar",
   "mcpServer.title": "Servidores MCP",
   "mcpServer.delete.success": "{name} excluído.",
   "mcpServer.delete.errorTitle": "Erro ao excluir o servidor MCP",

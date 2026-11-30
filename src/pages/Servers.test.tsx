@@ -3,11 +3,16 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { render } from "@testing-library/react";
 import { toast } from "sonner";
+import { useGatewayExposureStatus } from "@/hooks/useGatewayExposureStatus";
 import { Servers } from "./Servers";
 import { RouterProvider } from "@/router";
 import { I18nProvider } from "@/i18n";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ReactElement } from "react";
+
+vi.mock("@/hooks/useGatewayExposureStatus", () => ({
+  useGatewayExposureStatus: vi.fn(() => ({})),
+}));
 
 // Mock the api client to avoid AbortSignal issues with MSW in Node.js
 vi.mock("@/api/client", () => ({
@@ -95,6 +100,7 @@ describe("Servers", () => {
   beforeEach(() => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.clearAllMocks();
+    vi.mocked(useGatewayExposureStatus).mockReturnValue({});
     mockPermissionsLoading = false;
     mockHasPermission.mockReturnValue(true);
   });
@@ -102,6 +108,43 @@ describe("Servers", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
+
+  it("resumes exposure from a loaded MCP server and returns focus on Back", async () => {
+    const user = userEvent.setup();
+    vi.mocked(useGatewayExposureStatus).mockReturnValue({ "server-0": true });
+    vi.mocked(api.get).mockImplementation(async (path) => {
+      if (path.includes("/v1/mcp-servers?"))
+        return { gateways: [mockServerDetails], nextCursor: null };
+      if (path === "/v1/mcp-servers/server-0") return mockServerDetails;
+      return [];
+    });
+    renderWithRouter(<Servers />);
+    await user.click(
+      await screen.findByRole("button", { name: "Expose components for Test Server 0" }),
+    );
+    await screen.findByRole("heading", { name: "Expose MCP tools, resources, and prompts" });
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Expose components for Test Server 0" }),
+      ).toHaveFocus(),
+    );
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it.each(["servers.create", "gateways.read"])(
+    "hides exposure actions without %s",
+    async (permission) => {
+      mockHasPermission.mockImplementation((value) => value !== permission);
+      vi.mocked(useGatewayExposureStatus).mockReturnValue({ "server-0": true });
+      vi.mocked(api.get).mockResolvedValueOnce({ gateways: [mockServerDetails], nextCursor: null });
+      renderWithRouter(<Servers />);
+      await screen.findByText("Test Server 0");
+      expect(
+        screen.queryByRole("button", { name: "Expose components for Test Server 0" }),
+      ).not.toBeInTheDocument();
+    },
+  );
 
   it("renders a loading placeholder while the initial server fetch is pending", () => {
     const pendingRequest = new Promise(() => {});

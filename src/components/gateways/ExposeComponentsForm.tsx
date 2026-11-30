@@ -33,6 +33,7 @@ import type { Visibility } from "@/types/server";
 interface ExposeComponentsFormProps {
   gatewayId: string;
   gatewayName: string;
+  onCreatingChange?: (isCreating: boolean) => void;
   visibility?: Visibility;
   teamId?: string;
   oauthNotification?: {
@@ -139,6 +140,7 @@ function MCPObjectsTable({
 export function ExposeComponentsForm({
   gatewayId,
   gatewayName,
+  onCreatingChange,
   visibility = "public",
   teamId,
   oauthNotification,
@@ -154,6 +156,7 @@ export function ExposeComponentsForm({
   const [selectedPrompts, setSelectedPrompts] = useState<Set<string>>(new Set());
   const [requireOAuth, setRequireOAuth] = useState<boolean>(false);
   const [isCreating, setIsCreating] = useState(false);
+  useEffect(() => onCreatingChange?.(isCreating), [isCreating, onCreatingChange]);
   const [createError, setCreateError] = useState<string | null>(null);
   const handleSkip = () => {
     navigate("/app/gateways");
