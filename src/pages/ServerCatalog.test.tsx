@@ -19,12 +19,21 @@ import {
 } from "@/api/servers";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { CatalogListResponse, CatalogServer } from "@/generated/types";
+import { useGatewayExposureStatus } from "@/hooks/useGatewayExposureStatus";
 import { useQuery } from "@/hooks/useQuery";
 import { I18nProvider } from "@/i18n";
 import { RouterProvider } from "@/router";
 import type { Team } from "@/types/team";
 import { ServerCatalog } from "./ServerCatalog";
 
+vi.mock("@/components/gateways/GatewayExposureStep", () => ({
+  GatewayExposureStep: ({ gatewayId, onBack }: { gatewayId: string; onBack: () => void }) => (
+    <section aria-label="Expose components" data-gateway-id={gatewayId}>
+      <button onClick={onBack}>Back to catalog</button>
+    </section>
+  ),
+}));
+vi.mock("@/hooks/useGatewayExposureStatus", () => ({ useGatewayExposureStatus: vi.fn() }));
 vi.mock("@/hooks/useQuery", () => ({
   useQuery: vi.fn(),
 }));
@@ -206,6 +215,7 @@ describe("ServerCatalog", () => {
             : response,
       }),
     );
+    vi.mocked(useGatewayExposureStatus).mockReturnValue({});
     mockRegisterCatalogServer.mockReset();
     mockRegisterCatalogServer.mockResolvedValue({
       success: true,
@@ -234,6 +244,52 @@ describe("ServerCatalog", () => {
     mockTriggerOAuthAuthorization.mockResolvedValue({ type: "oauth_callback", status: "success" });
     mockToggleEnabled.mockResolvedValue({ status: "success", message: "Activated" });
     mockFetchToolsAfterOAuth.mockResolvedValue({ success: true, message: "Tools fetched" });
+  });
+
+  it("resumes exposure for a connected catalog entry without registering it again", async () => {
+    vi.mocked(useGatewayExposureStatus).mockReturnValue({ "gateway-globalping": true });
+    const user = userEvent.setup();
+    renderWithRouter(<ServerCatalog />);
+    await user.click(screen.getByRole("button", { name: "Expose components for Globalping" }));
+    expect(screen.getByRole("region", { name: "Expose components" })).toHaveAttribute(
+      "data-gateway-id",
+      "gateway-globalping",
+    );
+    expect(mockRegisterCatalogServer).not.toHaveBeenCalled();
+  });
+
+  it.each(["servers.create", "gateways.read"])(
+    "does not offer exposure without %s",
+    async (permission) => {
+      authState.hasPermission.mockImplementation((value) => value !== permission);
+      vi.mocked(useGatewayExposureStatus).mockReturnValue({ "gateway-globalping": true });
+      const user = userEvent.setup();
+      renderWithRouter(<ServerCatalog />);
+      expect(
+        screen.queryByRole("button", { name: "Expose components for Globalping" }),
+      ).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Add Public Notes" }));
+      await waitFor(() => expect(mockRegisterCatalogServer).toHaveBeenCalledOnce());
+      expect(screen.queryByRole("region", { name: "Expose components" })).not.toBeInTheDocument();
+    },
+  );
+
+  it("continues a registration conflict only after resolving the saved gateway ID", async () => {
+    const user = userEvent.setup();
+    const refreshedCatalog = {
+      ...response,
+      servers: [{ ...openAvailable, is_registered: true, gateway_id: "existing-gateway" }],
+    };
+    const refetch = vi.fn().mockResolvedValue(refreshedCatalog);
+    mockUseQuery.mockReturnValue(queryResult({ refetch }));
+    mockRegisterCatalogServer.mockRejectedValue(new ApiError(409, {}, "HTTP 409"));
+    renderWithRouter(<ServerCatalog />);
+    await user.click(screen.getByRole("button", { name: "Add Public Notes" }));
+    expect(await screen.findByRole("region", { name: "Expose components" })).toHaveAttribute(
+      "data-gateway-id",
+      "existing-gateway",
+    );
+    expect(mockRegisterCatalogServer).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -580,12 +636,17 @@ describe("ServerCatalog", () => {
       ),
     );
     expect(mockFetchToolsAfterOAuth).toHaveBeenCalledWith("registered-server");
+    expect(screen.queryByRole("region", { name: "Expose components" })).not.toBeInTheDocument();
 
     await act(async () => {
       statusRefresh.resolve({ statuses: {}, failures: {} });
       componentRefresh.resolve({ success: true, message: "Tools fetched" });
       await Promise.resolve();
     });
+    expect(await screen.findByRole("region", { name: "Expose components" })).toHaveAttribute(
+      "data-gateway-id",
+      "registered-server",
+    );
   });
 
   it("registers a mixed-auth entry with an API key without opening the OAuth popup", async () => {
@@ -875,7 +936,14 @@ describe("ServerCatalog", () => {
     expect(mockRegisterCatalogServer).toHaveBeenCalledTimes(1);
     expect(mockOpenOAuthAuthorizationPopup).toHaveBeenCalledTimes(2);
     expect(mockTriggerOAuthAuthorization).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole("button", { name: "Actions for GitHub" })).toHaveFocus();
+    expect(screen.getByRole("region", { name: "Expose components" })).toHaveAttribute(
+      "data-gateway-id",
+      "registered-server",
+    );
+    await user.click(screen.getByRole("button", { name: "Back to catalog" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Actions for GitHub" })).toHaveFocus(),
+    );
   });
 
   it("shows localized guidance with the provider description", async () => {
@@ -1466,6 +1534,8 @@ describe("ServerCatalog", () => {
     });
     await user.click(screen.getByRole("button", { name: "Add Public Notes" }));
 
+    await screen.findByRole("region", { name: "Expose components" });
+    await user.click(screen.getByRole("button", { name: "Back to catalog" }));
     await waitFor(() => expect(liveRegion()).toBeEmptyDOMElement());
   });
 
@@ -1565,6 +1635,10 @@ describe("ServerCatalog", () => {
       updateCatalog(response)?.servers.find((server) => server.id === openAvailable.id),
     ).toMatchObject({ is_registered: true, gateway_id: "registered-server" });
     expect(refetch).toHaveBeenCalledOnce();
+    expect(screen.getByRole("region", { name: "Expose components" })).toHaveAttribute(
+      "data-gateway-id",
+      "registered-server",
+    );
   });
 
   it("opens an API-key dialog and submits catalog registration fields", async () => {
@@ -1590,6 +1664,10 @@ describe("ServerCatalog", () => {
     );
     expect(setData).toHaveBeenCalledOnce();
     expect(screen.queryByRole("dialog", { name: "Add Secret Service" })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Expose components" })).toHaveAttribute(
+      "data-gateway-id",
+      "registered-server",
+    );
   });
 
   it("requires an API key before registration", async () => {

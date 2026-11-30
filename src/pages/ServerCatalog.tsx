@@ -49,6 +49,8 @@ import {
 import { catalogTestAction } from "@/lib/catalogConnectionValidation";
 import { useOAuthStatuses } from "@/hooks/useOAuthStatuses";
 import { useQuery } from "@/hooks/useQuery";
+import { useGatewayExposureStatus } from "@/hooks/useGatewayExposureStatus";
+import { GatewayExposureStep } from "@/components/gateways/GatewayExposureStep";
 import { useRouter } from "@/router";
 import {
   API_KEY_AUTH_TYPES,
@@ -381,6 +383,9 @@ function catalogOAuthErrorMessage(intl: IntlShape, error: unknown): string {
 export function ServerCatalog() {
   const intl = useIntl();
   const { hasPermission, permissionsLoading } = useAuth();
+  const [exposureGatewayId, setExposureGatewayId] = useState<string | null>(null);
+  const canExpose =
+    !permissionsLoading && hasPermission("servers.create") && hasPermission("gateways.read");
   const [selectedServer, setSelectedServer] = useState<CatalogServer | null>(null);
   const {
     pendingIds: addingServerIds,
@@ -428,6 +433,12 @@ export function ServerCatalog() {
   const notificationToFocusRef = useRef<string | null>(null);
   const shouldRedirectDisconnectCloseFocusRef = useRef(false);
   const { data, error, isLoading, refetch, setData } = useQuery<CatalogListResponse>(CATALOG_PATH);
+  const unexposed = useGatewayExposureStatus(
+    (data?.servers ?? []).flatMap((server) =>
+      server.is_registered && server.gateway_id ? [server.gateway_id] : [],
+    ),
+    canExpose && !exposureGatewayId,
+  );
   const canReadOAuthStatuses = !permissionsLoading && hasPermission("gateways.read");
   const canUpdateServer = !permissionsLoading && hasPermission("gateways.update");
   const oauthGatewayIds = useMemo(
@@ -637,7 +648,7 @@ export function ServerCatalog() {
   );
 
   useEffect(() => {
-    if (!focusActionsForServerId || oauthServer) return;
+    if (!focusActionsForServerId || oauthServer || exposureGatewayId) return;
 
     const actions =
       document.getElementById(`catalog-server-actions-${focusActionsForServerId}`) ??
@@ -645,7 +656,7 @@ export function ServerCatalog() {
     if (actions instanceof HTMLButtonElement) actions.focus();
     else pageHeadingRef.current?.focus();
     setFocusActionsForServerId(null);
-  }, [data, focusActionsForServerId, oauthServer]);
+  }, [data, focusActionsForServerId, oauthServer, exposureGatewayId]);
 
   // Only the search box filters ahead of the URL, so the grid can react to the
   // debounced value. Category, provider and tag selections are committed to the
@@ -699,7 +710,7 @@ export function ServerCatalog() {
 
   const refreshCatalogSilently = useCallback(async () => {
     try {
-      await refetch();
+      return await refetch();
     } catch {
       // The mutation result remains reflected in the cached data. A later
       // successful fetch will replace that optimistic value authoritatively.
@@ -722,6 +733,13 @@ export function ServerCatalog() {
         if (onAddFailure) onAddFailure(server, message);
         else reportNotification({ id: `add:${server.id}`, type: "error", message });
       };
+      const completeRegistration = (gatewayId?: string): RegistrationResult => {
+        // OAuth sources advance only after authorization and discovery complete.
+        if (canExpose && gatewayId && (!OAUTH_AUTH_TYPES.has(server.auth_type) || body?.api_key)) {
+          setExposureGatewayId(gatewayId);
+        }
+        return { success: true, gatewayId };
+      };
       try {
         const result = body
           ? await registerCatalogServer(server.id, body)
@@ -737,12 +755,11 @@ export function ServerCatalog() {
           setCatalogServerRegistration(current, server.id, true, result.server_id),
         );
         void refreshCatalogSilently();
-        return { success: true, gatewayId: result.server_id };
+        return completeRegistration(result.server_id);
       } catch (registrationError) {
         if (registrationError instanceof ApiError && registrationError.status === 409) {
-          // Terminal outcome, not a retryable error: always surface on the grid (matching the
-          // "connected" card state refreshCatalogSilently produces) and report success so the
-          // dialog closes instead of sitting open behind its own notification.
+          // Resolve the caller-visible saved source before continuing. A failed refresh
+          // still closes the credential dialog, but cannot open exposure without an ID.
           showRegistrationNotification({
             id: `add:${server.id}`,
             type: "success",
@@ -751,8 +768,10 @@ export function ServerCatalog() {
               { name: server.name },
             ),
           });
-          await refreshCatalogSilently();
-          return { success: true };
+          const refreshed = await refreshCatalogSilently();
+          return completeRegistration(
+            refreshed?.servers.find((entry) => entry.id === server.id)?.gateway_id ?? undefined,
+          );
         }
 
         if (registrationError instanceof ApiError && registrationError.status === 404) {
@@ -780,6 +799,7 @@ export function ServerCatalog() {
     },
     [
       beginAdding,
+      canExpose,
       clearAddError,
       dismissRegistrationNotification,
       endAdding,
@@ -896,6 +916,7 @@ export function ServerCatalog() {
         setData((current) => setCatalogServerOAuthPending(current, oauthServer.id, false));
         void refreshCatalogSilently();
         setPendingOAuthGatewayId(null);
+        if (canExpose) setExposureGatewayId(gatewayId);
         return true;
       } catch (error) {
         authWindow.close();
@@ -918,6 +939,7 @@ export function ServerCatalog() {
       canUpdateServer,
       oauthServer,
       pendingOAuthGatewayId,
+      canExpose,
       resetValidation,
       refreshGatewayData,
       refreshCatalogSilently,
@@ -1321,6 +1343,21 @@ export function ServerCatalog() {
     setPendingOAuthGatewayId(null);
   }, [oauthServer]);
 
+  if (exposureGatewayId && canExpose) {
+    return (
+      <CatalogPageLayout headingRef={pageHeadingRef}>
+        <GatewayExposureStep
+          key={exposureGatewayId}
+          gatewayId={exposureGatewayId}
+          onBack={() => {
+            setExposureGatewayId(null);
+            pageHeadingRef.current?.focus();
+          }}
+        />
+      </CatalogPageLayout>
+    );
+  }
+
   if (oauthServer) {
     return (
       <CatalogPageLayout headingRef={pageHeadingRef}>
@@ -1434,6 +1471,10 @@ export function ServerCatalog() {
         emptyStateMessageId={emptyStateMessageId}
         onView={handleView}
         onAdd={handleAdd}
+        unexposedGatewayIds={unexposed}
+        onExpose={
+          canExpose ? (server) => setExposureGatewayId(server.gateway_id ?? null) : undefined
+        }
         addingServerIds={addingServerIds}
         onTest={handleTest}
         getTestAction={getTestAction}

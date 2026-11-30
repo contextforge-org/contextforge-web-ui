@@ -9,6 +9,8 @@ import { ListSearch } from "@/components/ui/list-search";
 import { ConfirmDialog } from "@/components/servers/ConfirmDialog";
 import { MCPServerDetailsPanel } from "@/components/servers/MCPServerDetailsPanel";
 import { useAuth } from "@/auth/useAuth";
+import { GatewayExposureStep } from "@/components/gateways/GatewayExposureStep";
+import { useGatewayExposureStatus } from "@/hooks/useGatewayExposureStatus";
 import { useQuery } from "@/hooks/useQuery";
 import { useLocalSearch } from "@/hooks/useLocalSearch";
 import { ApiError, api } from "@/api/client";
@@ -41,8 +43,14 @@ export function Servers() {
   const canUpdateServer = !permissionsLoading && hasPermission("gateways.update");
   const canDeleteServer = !permissionsLoading && hasPermission("gateways.delete");
   const canReadServers = !permissionsLoading && hasPermission("gateways.read");
+  const canExpose = !permissionsLoading && hasPermission("servers.create") && canReadServers;
+  const [exposureGatewayId, setExposureGatewayId] = useState<string | null>(null);
   const [limit, setLimit] = useState(DEFAULT_PAGE_SIZE);
   const [allServers, setAllServers] = useState<MCPServer[]>([]);
+  const unexposed = useGatewayExposureStatus(
+    allServers.map((server) => server.id),
+    canExpose && !exposureGatewayId,
+  );
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
@@ -611,6 +619,24 @@ export function Servers() {
     return params.get("openForm") === "true";
   });
 
+  if (exposureGatewayId && canExpose) {
+    return (
+      <div className="p-6">
+        <GatewayExposureStep
+          key={exposureGatewayId}
+          gatewayId={exposureGatewayId}
+          onBack={() => {
+            setExposureGatewayId(null);
+            window.setTimeout(
+              () => document.getElementById(`expose-components-${exposureGatewayId}`)?.focus(),
+              0,
+            );
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="p-6">
       {isFormOpen ? (
@@ -699,6 +725,8 @@ export function Servers() {
 
               <ServersTable
                 servers={filteredServers}
+                unexposedGatewayIds={unexposed}
+                onExpose={canExpose ? setExposureGatewayId : undefined}
                 isLoading={isLoading}
                 renderOAuthValidation={renderOAuthValidation}
                 onEdit={canUpdateServer ? handleEdit : undefined}
