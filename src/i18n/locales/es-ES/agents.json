@@ -245,6 +245,5 @@
   "agents.skills.add.error.tagTooLong": "Una etiqueta puede tener como máximo 255 caracteres.",
   "agents.skills.add.error.tagMarkup": "Las etiquetas no pueden contener < ni >.",
   "agents.skills.add.error.examplesTooLong": "Un ejemplo de prompt puede tener como máximo 8192 caracteres.",
-  "agents.skills.add.error.examplesMarkup": "Los ejemplos de prompt no pueden contener < ni >.",
   "agents.skills.add.error.tooManySkills": "Un agente puede tener como máximo 100 habilidades."
 }

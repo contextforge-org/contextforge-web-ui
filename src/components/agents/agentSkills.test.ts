@@ -4,6 +4,7 @@ import {
   deriveSkillId,
   getAgentSkillNames,
   validateSkillDraft,
+  toFullSkill,
   type AgentSkillSource,
   type SkillDraft,
 } from "./agentSkills";
@@ -104,6 +105,16 @@ describe("validateSkillDraft", () => {
   it("applies the API limits and rejects markup", () => {
     expect(validateSkillDraft({ ...draft, name: "x".repeat(256) }, []).name).toBe("nameTooLong");
     expect(validateSkillDraft({ ...draft, name: "<b>x</b>" }, []).name).toBe("nameMarkup");
+    expect(validateSkillDraft({ ...draft, name: "Route -> fallback" }, []).name).toBeUndefined();
+    expect(
+      validateSkillDraft({ ...draft, description: "Returns <JSON> when 3 < 5" }, []).description,
+    ).toBe("descriptionMarkup");
+    expect(
+      validateSkillDraft({ ...draft, description: "Returns JSON when 3 < 5" }, []).description,
+    ).toBeUndefined();
+    expect(
+      validateSkillDraft({ ...draft, examples: ["Convert this <div> to Markdown"] }, []).examples,
+    ).toBeUndefined();
     expect(validateSkillDraft({ ...draft, name: "???" }, []).name).toBe("nameNoId");
     expect(validateSkillDraft({ ...draft, description: "x".repeat(8193) }, []).description).toBe(
       "descriptionTooLong",
@@ -138,5 +149,20 @@ describe("buildSkill", () => {
       description: "d",
       tags: ["a"],
     });
+  });
+});
+
+describe("toFullSkill", () => {
+  it("fills what legacy entries leave out", () => {
+    expect(toFullSkill("summarize")).toEqual({
+      id: "summarize",
+      name: "summarize",
+      description: "",
+      tags: [],
+    });
+    expect(toFullSkill({ id: "a" })).toEqual({ id: "a", name: "a", description: "", tags: [] });
+    expect(toFullSkill({ name: "B" })).toEqual({ id: "B", name: "B", description: "", tags: [] });
+    expect(toFullSkill({})).toBeNull();
+    expect(toFullSkill(null)).toBeNull();
   });
 });

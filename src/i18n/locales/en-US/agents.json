@@ -245,6 +245,5 @@
   "agents.skills.add.error.tagTooLong": "A tag can be at most 255 characters.",
   "agents.skills.add.error.tagMarkup": "Tags can't contain < or >.",
   "agents.skills.add.error.examplesTooLong": "An example prompt can be at most 8192 characters.",
-  "agents.skills.add.error.examplesMarkup": "Example prompts can't contain < or >.",
   "agents.skills.add.error.tooManySkills": "An agent can have at most 100 skills."
 }

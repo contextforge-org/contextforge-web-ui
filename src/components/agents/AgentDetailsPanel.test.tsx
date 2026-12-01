@@ -823,6 +823,27 @@ describe("AgentDetailsPanel", () => {
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     });
 
+    it("completes legacy capabilities.skills entries before sending", async () => {
+      const legacy = {
+        ...AGENT,
+        skills: [],
+        capabilities: { streaming: true, skills: [{ id: "summarize" }, "translate"] },
+      };
+      useGateway({ agent: legacy });
+      const onAddSkill = vi.fn().mockResolvedValue(undefined);
+      renderPanel({ agent: legacy as unknown as AgentDetailsFields, onAddSkill });
+
+      await fillAndSubmit("Production routing");
+
+      await waitFor(() =>
+        expect(onAddSkill).toHaveBeenCalledWith("agent-1", [
+          { id: "summarize", name: "summarize", description: "", tags: [] },
+          { id: "translate", name: "translate", description: "", tags: [] },
+          expect.objectContaining({ id: "production_routing", name: "Production routing" }),
+        ]),
+      );
+    });
+
     it("reports a name whose id the agent already has, and sends nothing", async () => {
       useGateway({ agent: withSkills });
       const onAddSkill = vi.fn().mockResolvedValue(undefined);

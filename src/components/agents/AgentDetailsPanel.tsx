@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { useIntl } from "react-intl";
 import { Activity, EllipsisVertical, PanelRightClose, Plus, X } from "lucide-react";
 import { toast } from "sonner";
@@ -43,6 +43,7 @@ import {
   type AgentSkill,
   type AgentSkillEntry,
   type AgentSkillSource,
+  toFullSkill,
 } from "./agentSkills";
 import { sourceUrlLength, summarizeBindings, summarizePublisher } from "./agentCardSummary";
 import { AgentTryItTab } from "./AgentTryItTab";
@@ -102,10 +103,26 @@ function DetailRow({ label, children }: { label: string; children: ReactNode }) 
 }
 
 /** A heading (when given) with label/value rows under it, in the centre column. */
-function Section({ title, children }: { title?: string; children: ReactNode }) {
+function Section({
+  title,
+  headingRef,
+  children,
+}: {
+  title?: string;
+  headingRef?: Ref<HTMLHeadingElement>;
+  children: ReactNode;
+}) {
   return (
     <section className="space-y-2 pb-2">
-      {title && <h3 className="text-[13px] leading-4 font-medium text-foreground">{title}</h3>}
+      {title && (
+        <h3
+          ref={headingRef}
+          tabIndex={headingRef ? -1 : undefined}
+          className="text-[13px] leading-4 font-medium text-foreground"
+        >
+          {title}
+        </h3>
+      )}
       {/* One label width for every section, so values line up between them. Wide enough for "Push notifications" and its translations. */}
       <div className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-2 gap-y-2 text-[13px] leading-4 text-secondary-foreground">
         {children}
@@ -245,6 +262,8 @@ export function AgentDetailsPanel({
     setActiveTab("tryIt");
   }, [agentId, open]);
   const tab = showTryIt ? activeTab : "definition";
+  const skillsHeadingRef = useRef<HTMLHeadingElement>(null);
+  const [focusSkills, setFocusSkills] = useState(false);
   const teamId = current?.teamId ?? null;
   const {
     data: bindingList,
@@ -254,6 +273,16 @@ export function AgentDetailsPanel({
     open && teamId && canReadPlugins ? `/v1/a2a-agents/plugin-bindings/${teamId}` : null,
   );
   const [isAddingSkill, setIsAddingSkill] = useState(false);
+  // Once the dialog has closed (it hands focus back to its trigger) and the Definition tab
+  // has rendered, move focus to the Skills heading.
+  useEffect(() => {
+    if (!focusSkills || isAddingSkill || tab !== "definition") return;
+    const timer = setTimeout(() => {
+      skillsHeadingRef.current?.focus();
+      setFocusSkills(false);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [focusSkills, isAddingSkill, tab]);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [bindingToRemove, setBindingToRemove] =
     useState<NonNullable<A2AAgentPluginBindingResponse> | null>(null);
@@ -376,7 +405,12 @@ export function AgentDetailsPanel({
     : [];
   const addSkill = async (skill: AgentSkill) => {
     if (!agentId || !onAddSkill) return;
-    await onAddSkill(agentId, [...existingSkills, skill] as AgentSkill[]);
+    // Entries from older agents can be partial; the update validates each one in full.
+    const kept = existingSkills.flatMap((entry) => toFullSkill(entry) ?? []);
+    await onAddSkill(agentId, [...kept, skill]);
+    // Show the new skill, wherever the add was started from.
+    setActiveTab("definition");
+    setFocusSkills(true);
     toast.success(intl.formatMessage({ id: "agents.skills.add.success" }, { name: skill.name }));
   };
 
@@ -586,7 +620,10 @@ export function AgentDetailsPanel({
                     )}
 
                     {(skills.length > 0 || canAddSkill) && (
-                      <Section title={intl.formatMessage({ id: "agents.details.skills" })}>
+                      <Section
+                        title={intl.formatMessage({ id: "agents.details.skills" })}
+                        headingRef={skillsHeadingRef}
+                      >
                         {skills.length > 0 ? (
                           <ul className="col-span-full space-y-2">
                             {skills.map((name, index) => (

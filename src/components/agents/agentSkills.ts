@@ -69,8 +69,12 @@ export function deriveSkillId(name: string): string {
     .slice(0, SKILL_LIMITS.text);
 }
 
-/** The API rejects markup in a skill's id, name, description and tags. */
-const MARKUP = /[<>]/;
+/**
+ * Something that looks like a real tag. The API only rejects dangerous markup in a skill's
+ * name, description and tags, so arrows and comparisons ("a -> b", "3 < 5") are fine, and
+ * example prompts are not checked at all.
+ */
+const MARKUP = /<\/?[a-z][^>]*>/i;
 
 export type SkillDraftError =
   | "nameRequired"
@@ -86,7 +90,6 @@ export type SkillDraftError =
   | "tagTooLong"
   | "tagMarkup"
   | "examplesTooLong"
-  | "examplesMarkup"
   | "tooManySkills";
 
 export type SkillDraftErrors = Partial<
@@ -134,8 +137,6 @@ export function validateSkillDraft(
 
   if (draft.examples.some((example) => example.length > SKILL_LIMITS.description)) {
     errors.examples = "examplesTooLong";
-  } else if (draft.examples.some((example) => MARKUP.test(example))) {
-    errors.examples = "examplesMarkup";
   }
 
   if (existing.length >= SKILL_LIMITS.skills) errors.form = "tooManySkills";
@@ -153,4 +154,29 @@ export function buildSkill(draft: SkillDraft): AgentSkill {
     tags: draft.tags,
     ...(examples.length > 0 ? { examples } : {}),
   };
+}
+
+/**
+ * A full skill from an entry the API lists. Agents stored before the `skills` column existed
+ * keep partial entries (`{ id }`) or plain strings in `capabilities.skills`, which the update
+ * would reject as incomplete.
+ */
+export function toFullSkill(entry: unknown): AgentSkill | null {
+  if (typeof entry === "string") {
+    const text = entry.trim();
+    return text ? { id: text, name: text, description: "", tags: [] } : null;
+  }
+  if (!entry || typeof entry !== "object") return null;
+  const raw = entry as Record<string, unknown>;
+  const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+  const id = text(raw.id) || text(raw.name);
+  const name = text(raw.name) || id;
+  if (!id) return null;
+  return {
+    ...(raw as object),
+    id,
+    name,
+    description: typeof raw.description === "string" ? raw.description : "",
+    tags: Array.isArray(raw.tags) ? raw.tags.filter((t): t is string => typeof t === "string") : [],
+  } as AgentSkill;
 }
