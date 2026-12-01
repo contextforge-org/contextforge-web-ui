@@ -359,6 +359,46 @@ test.describe("Server catalog page", () => {
     await expect(page.getByRole("menuitem", { name: "Disconnect" })).toBeVisible();
   });
 
+  test("keeps rejected API-key settings visible on a registration conflict", async ({ page }) => {
+    const entry = { ...API_KEY_SERVER, gateway_id: null as string | null };
+    await mockCatalog(page, [entry]);
+    let sourceReads = 0;
+    await page.route("**/v1/catalog/api-key/register", async (route) => {
+      entry.is_registered = true;
+      entry.gateway_id = "existing-source";
+      await route.fulfill({ status: 409, json: { detail: "Already registered" } });
+    });
+    await page.route("**/v1/gateways/existing-source/impact-preview", async (route) =>
+      route.fulfill({ json: { gatewayId: "existing-source", servers: [] } }),
+    );
+    await page.route("**/v1/mcp-servers/existing-source", async (route) => {
+      sourceReads++;
+      await route.fulfill({
+        json: {
+          id: "existing-source",
+          name: "Secret Service",
+          visibility: "private",
+          authType: "bearer",
+        },
+      });
+    });
+    await page.goto(APP.SERVER_CATALOG);
+    await page.getByRole("button", { name: "Add Secret Service" }).click();
+    const dialog = page.getByRole("dialog", { name: "Add Secret Service" });
+    await dialog.getByLabel(/^API key/).fill("rejected-api-key"); // pragma: allowlist secret
+    await dialog.getByRole("button", { name: "Add server" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("Your submitted settings were not saved");
+    await expect(dialog.getByLabel(/^API key/)).toHaveValue("rejected-api-key");
+    await expect(
+      page.getByRole("heading", { name: "Expose MCP tools, resources, and prompts" }),
+    ).toHaveCount(0);
+    expect(sourceReads).toBe(0);
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Expose components for Secret Service" }),
+    ).toBeVisible();
+  });
+
   for (const width of [1440, 390]) {
     test(`catalog registration, skip, reload, and exposure at ${width}px`, async ({
       page,
@@ -368,6 +408,7 @@ test.describe("Server catalog page", () => {
       let exposed = false;
       let registerCalls = 0;
       let createCalls = 0;
+      let associationCalls = 0;
       const gatewayId = "catalog-notes";
       const savedSource = {
         id: gatewayId,
@@ -405,14 +446,15 @@ test.describe("Server catalog page", () => {
       await page.route("**/v1/mcp-servers?*", async (route) =>
         route.fulfill({ json: { gateways: [savedSource], nextCursor: null } }),
       );
-      await page.route("**/v1/gateways/catalog-notes/impact-preview", async (route) =>
-        route.fulfill({
+      await page.route("**/v1/gateways/catalog-notes/impact-preview", async (route) => {
+        associationCalls++;
+        await route.fulfill({
           json: {
             gatewayId,
             servers: exposed ? [{ id: "virtual-notes", name: "Public Notes" }] : [],
           },
-        }),
-      );
+        });
+      });
       await page.route(/\/api\/(tools|resources|prompts)\?/, async (route) => {
         expect(new URL(route.request().url()).searchParams.get("gateway_id")).toBe(gatewayId);
         await route.fulfill({
@@ -459,7 +501,14 @@ test.describe("Server catalog page", () => {
       expect(registerCalls).toBe(1);
       // The MCP Servers list offers the same continuation after a full page load.
       await page.goto(APP.SERVERS);
-      await page.getByRole("button", { name: "Expose components for Public Notes" }).click();
+      const resume = page.getByRole("button", { name: "Expose components for Public Notes" });
+      await expect(resume).toBeVisible();
+      const checksBeforeExposure = associationCalls;
+      await resume.click();
+      await page.getByRole("button", { name: "Back", exact: true }).click();
+      await expect(resume).toBeFocused();
+      expect(associationCalls).toBe(checksBeforeExposure);
+      await resume.click();
       await page.getByRole("checkbox", { name: /select search/i }).check();
       await page.getByRole("button", { name: "Expose components", exact: true }).click();
       await expect(page).toHaveURL(/\/app\/gateways$/);

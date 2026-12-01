@@ -19,7 +19,7 @@ import { CopyButton } from "@/components/ui/copy-button";
 import { TruncatedText } from "@/components/ui/truncated-text";
 import type { OAuthStatusEntry } from "@/api/oauth";
 import { ExposeComponentsAction } from "@/components/gateways/ExposeComponentsAction";
-import { getServerAvailability } from "@/lib/serverStatus";
+import { isOAuthServer } from "@/lib/serverStatus";
 import { ServerStatusIndicator } from "./ServerStatusIndicator";
 
 function getLastSeenValue(server: MCPServer): string | undefined {
@@ -139,6 +139,12 @@ export function ServersTable({
             const lastSeen = getLastSeenValue(server);
             const visibility = getVisibilityConfig(server.visibility);
             const VisibilityIcon = visibility.Icon;
+            const oauthStatus = oauthStatuses?.[server.id];
+            const canExpose =
+              !isOAuthServer(server) ||
+              oauthStatus?.state === "not_applicable" ||
+              (oauthStatus?.state === "ready" &&
+                ["valid", "near_expiry"].includes(oauthStatus.tokenStatus));
             const validationResult = renderOAuthValidation?.(server, "result");
 
             return (
@@ -212,19 +218,15 @@ export function ServersTable({
                       onRetry={onRetryOAuthStatus && (() => onRetryOAuthStatus(server.id))}
                       compact
                     />
-                    {unexposedGatewayIds[server.id] &&
-                      onExpose &&
-                      ["active", "authorization_expiring"].includes(
-                        getServerAvailability(server, oauthStatuses?.[server.id]),
-                      ) && (
-                        <div className="mt-2">
-                          <ExposeComponentsAction
-                            gatewayId={server.id}
-                            name={server.name}
-                            onClick={() => onExpose(server.id)}
-                          />
-                        </div>
-                      )}
+                    {unexposedGatewayIds[server.id] && onExpose && canExpose && (
+                      <div className="mt-2">
+                        <ExposeComponentsAction
+                          gatewayId={server.id}
+                          name={server.name}
+                          onClick={() => onExpose(server.id)}
+                        />
+                      </div>
+                    )}
                     {renderOAuthValidation?.(server, "actions")}
                   </TableCell>
                   <TableCell className="px-4 py-2.5 text-right">
