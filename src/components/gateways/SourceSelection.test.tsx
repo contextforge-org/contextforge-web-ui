@@ -563,6 +563,53 @@ describe("SourceSelection", () => {
     );
   });
 
+  it("restores the selection the parent kept across a Back navigation", async () => {
+    const user = userEvent.setup();
+    const onSelectSources = vi.fn();
+    server.use(
+      http.get("*/v1/mcp-servers", () =>
+        HttpResponse.json({
+          gateways: [{ id: "s-1", name: "alpha", enabled: true, reachable: true, tool_count: 1 }],
+        }),
+      ),
+      http.get("*/v1/a2a", () =>
+        HttpResponse.json([
+          {
+            id: "a-1",
+            name: "router agent",
+            endpointUrl: "https://router.example.com",
+            enabled: true,
+            reachable: true,
+            visibility: "public",
+          },
+        ]),
+      ),
+      http.get("*/oauth/status", () => HttpResponse.json({})),
+    );
+
+    renderWithProviders(
+      <SourceSelection
+        actionCards={actionCards}
+        initialSelectedMCPServerIds={["s-1"]}
+        initialSelectedAgentIds={["a-1"]}
+        initialSelectedNames={{ "s-1": "alpha" }}
+        onSelectSources={onSelectSources}
+        createServerActions={{ onBack: vi.fn(), onSkip: vi.fn() }}
+      />,
+    );
+    await user.click(
+      screen.getByRole("button", {
+        name: "Add tools, resources, prompts, and agents from connected sources",
+      }),
+    );
+
+    expect(await screen.findByRole("checkbox", { name: "Select alpha" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Select router agent" })).toBeChecked();
+
+    await user.click(screen.getByRole("checkbox", { name: "Select router agent" }));
+    expect(onSelectSources).toHaveBeenLastCalledWith(["s-1"], { "s-1": "alpha" }, []);
+  });
+
   it("lists unassociated agents beside MCP servers and reports the selected agent ids", async () => {
     const user = userEvent.setup();
     const onSelectSources = vi.fn();

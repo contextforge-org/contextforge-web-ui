@@ -948,6 +948,9 @@ export function CreateServer() {
           actionCards={actionCards}
           associatedMCPServerIds={serverDetails?.associatedMCPServerIds}
           associatedA2aAgents={serverDetails?.associatedA2aAgents}
+          initialSelectedMCPServerIds={selectedSourceIds}
+          initialSelectedAgentIds={selectedAgentIds}
+          initialSelectedNames={selectedSourceNames}
           onSelectSources={(ids, namesById, agentIds) => {
             setSelectedSourceIds(ids);
             setSelectedSourceNames(namesById);

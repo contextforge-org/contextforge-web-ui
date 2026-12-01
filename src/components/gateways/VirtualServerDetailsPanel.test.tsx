@@ -281,6 +281,44 @@ describe("VirtualServerDetailsPanel components list", () => {
     expect(screen.getByText("agent-1")).toBeInTheDocument();
   });
 
+  it("keeps an agent id row when a2a.read is granted but the list omits that agent", async () => {
+    const user = userEvent.setup();
+    mswServer.use(
+      http.get("*/v1/virtual-servers/:id/tools", () =>
+        HttpResponse.json({ tools: [makeTool({ id: "tool-1", name: "fetched.tool" })] }),
+      ),
+      http.get("*/v1/a2a", () =>
+        HttpResponse.json([
+          {
+            id: "agent-1",
+            name: "visible agent",
+            endpointUrl: "https://visible.example.com",
+            enabled: true,
+            reachable: true,
+          },
+        ]),
+      ),
+    );
+    render(
+      <VirtualServerDetailsPanel
+        server={makeServer({
+          id: "gw-hidden-agent",
+          associatedToolIds: ["tool-1"],
+          associatedA2aAgents: ["agent-1", "agent-hidden"],
+        })}
+        error={null}
+        open
+        onClose={vi.fn()}
+        onAddSources={vi.fn()}
+      />,
+    );
+    await user.click(await screen.findByRole("tab", { name: "Components" }));
+    await user.click(screen.getByRole("tab", { name: "Agents" }));
+
+    expect(await screen.findByText("visible agent")).toBeInTheDocument();
+    expect(screen.getByText("agent-hidden")).toBeInTheDocument();
+  });
+
   it("drops the Agents tab once the server has no agents left", async () => {
     const user = userEvent.setup();
     mswServer.use(http.get("*/v1/a2a", () => HttpResponse.json([])));

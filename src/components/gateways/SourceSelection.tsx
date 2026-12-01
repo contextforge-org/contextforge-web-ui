@@ -164,11 +164,18 @@ export function SourceSelection({
   createServerActions,
   associatedMCPServerIds = [],
   associatedA2aAgents = [],
+  initialSelectedMCPServerIds = [],
+  initialSelectedAgentIds = [],
+  initialSelectedNames = {},
   onSelectSources,
 }: {
   actionCards: ActionCard[];
   associatedMCPServerIds?: string[];
   associatedA2aAgents?: string[];
+  // Selections made before a Back navigation remounted this component.
+  initialSelectedMCPServerIds?: string[];
+  initialSelectedAgentIds?: string[];
+  initialSelectedNames?: Record<string, string>;
   onSelectSources?: (
     selectedIds: string[],
     namesById: Record<string, string>,
@@ -191,9 +198,13 @@ export function SourceSelection({
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [isComponentsPanelOpen, setIsComponentsPanelOpen] = useState(false);
   const [hasRequestedMCPServers, setHasRequestedMCPServers] = useState(false);
-  const [selectedMCPServerIds, setSelectedMCPServerIds] = useState<Set<string>>(new Set());
-  const [selectedAgentIds, setSelectedAgentIds] = useState<Set<string>>(new Set());
-  const selectedNamesRef = useRef<Record<string, string>>({});
+  const [selectedMCPServerIds, setSelectedMCPServerIds] = useState<Set<string>>(
+    () => new Set(initialSelectedMCPServerIds),
+  );
+  const [selectedAgentIds, setSelectedAgentIds] = useState<Set<string>>(
+    () => new Set(initialSelectedAgentIds),
+  );
+  const selectedNamesRef = useRef<Record<string, string>>({ ...initialSelectedNames });
   const {
     data: mcpServersData,
     error: mcpServersError,

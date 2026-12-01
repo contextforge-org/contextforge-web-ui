@@ -377,12 +377,25 @@ export function VirtualServerDetailsPanel({
     });
   }, [server]);
 
-  // Without a2a.read the agent list can't load, so keep the id-only agent rows beside the fetched ones.
+  // An agent the list did not return (no a2a.read, a failed request, or not visible to the caller)
+  // keeps its id-only row, whatever the permission.
   const allComponents = useMemo(() => {
     if (fetchedComponents.length === 0) return fallbackComponents;
-    if (canReadAgents || permissionsLoading) return fetchedComponents;
-    return [...fetchedComponents, ...fallbackComponents.filter((c) => c.type === "agents")];
-  }, [fetchedComponents, fallbackComponents, canReadAgents, permissionsLoading]);
+    const fetchedAgentIds = new Set(fetchedAgents.map((agent) => agent.id));
+    const missingAgents = fallbackComponents.filter(
+      (c) => c.type === "agents" && !fetchedAgentIds.has(c.id),
+    );
+    // While the agent list is still loading, don't flash id-only rows for agents about to arrive.
+    if (permissionsLoading || (canReadAgents && agentsLoading)) return fetchedComponents;
+    return [...fetchedComponents, ...missingAgents];
+  }, [
+    fetchedComponents,
+    fetchedAgents,
+    fallbackComponents,
+    canReadAgents,
+    permissionsLoading,
+    agentsLoading,
+  ]);
   // Fallback rows carry synthetic IDs, so only fetched rows can be removed.
   const canRemoveComponents = Boolean(onRemoveComponent) && fetchedComponents.length > 0;
 
@@ -395,10 +408,14 @@ export function VirtualServerDetailsPanel({
         tools: refetchTools,
         resources: refetchResources,
         prompts: refetchPrompts,
-        agents: refetchAgents,
+        agents: canReadAgents ? refetchAgents : refetchTools,
       }[pendingRemoval.type];
       setPendingRemoval(null);
       await refetch().catch(() => undefined);
+      // Removing an agent also removes the tool derived from it.
+      if (pendingRemoval.type === "agents" && canReadAgents) {
+        await refetchTools().catch(() => undefined);
+      }
     } catch {
       // The caller reports the failure; keep the dialog open for a retry.
     } finally {
@@ -411,6 +428,7 @@ export function VirtualServerDetailsPanel({
     refetchResources,
     refetchPrompts,
     refetchAgents,
+    canReadAgents,
   ]);
 
   // The virtual server's own aggregated component counts, used to flag a
