@@ -58,10 +58,62 @@ describe("ServersTable", () => {
     expect(onExpose).toHaveBeenCalledWith(server.id);
   });
 
+  it.each(["unreachable", "connecting", "inactive"])(
+    "allows saved components to be exposed while the source is %s",
+    async (state) => {
+      const user = userEvent.setup();
+      const server = makeServer({
+        reachable: false,
+        enabled: state !== "inactive",
+        lastSeen: state === "unreachable" ? "2026-11-30T00:00:00Z" : undefined,
+      });
+      const onExpose = vi.fn();
+      renderTable(
+        <ServersTable
+          servers={[server]}
+          isLoading={false}
+          unexposedGatewayIds={{ [server.id]: true }}
+          onExpose={onExpose}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "Expose components for Test Server" }));
+      expect(onExpose).toHaveBeenCalledWith(server.id);
+    },
+  );
+
+  it.each(["missing", "expired", "unknown", "loading", "unavailable"])(
+    "does not expose an OAuth source with %s authorization",
+    (state) => {
+      const server = makeServer({ authType: "oauth" });
+      const oauthStatus: import("@/api/oauth").OAuthStatusEntry =
+        state === "loading"
+          ? { state: "loading" }
+          : state === "unavailable"
+            ? { state: "unavailable", retryable: true }
+            : {
+                state: "ready",
+                tokenStatus: state as "missing" | "expired" | "unknown",
+                status: { oauth_enabled: true },
+              };
+      renderTable(
+        <ServersTable
+          servers={[server]}
+          isLoading={false}
+          unexposedGatewayIds={{ [server.id]: true }}
+          onExpose={vi.fn()}
+          oauthStatuses={{ [server.id]: oauthStatus }}
+        />,
+      );
+      expect(
+        screen.queryByRole("button", { name: "Expose components for Test Server" }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
   it.each(["exposed", "unknown", "no-permission", "needs-auth"])(
     "does not offer exposure for %s sources",
     (state) => {
-      const server = makeServer();
+      const server = makeServer(state === "needs-auth" ? { authType: "oauth" } : {});
       renderTable(
         <ServersTable
           servers={[server]}

@@ -111,8 +111,17 @@ describe("Servers", () => {
 
   it("resumes exposure from a loaded MCP server and returns focus on Back", async () => {
     const user = userEvent.setup();
-    vi.mocked(useGatewayExposureStatus).mockReturnValue({ "server-0": true });
+    const actual = await vi.importActual<typeof import("@/hooks/useGatewayExposureStatus")>(
+      "@/hooks/useGatewayExposureStatus",
+    );
+    vi.mocked(useGatewayExposureStatus).mockImplementation(actual.useGatewayExposureStatus);
+    let associationCalls = 0;
     vi.mocked(api.get).mockImplementation(async (path) => {
+      if (path.endsWith("/impact-preview")) {
+        associationCalls += 1;
+        if (associationCalls > 1) return new Promise(() => {});
+        return { gatewayId: "server-0", servers: [] };
+      }
       if (path.includes("/v1/mcp-servers?"))
         return { gateways: [mockServerDetails], nextCursor: null };
       if (path === "/v1/mcp-servers/server-0") return mockServerDetails;
@@ -130,6 +139,7 @@ describe("Servers", () => {
       ).toHaveFocus(),
     );
     expect(api.post).not.toHaveBeenCalled();
+    expect(associationCalls).toBe(1);
   });
 
   it.each(["servers.create", "gateways.read"])(

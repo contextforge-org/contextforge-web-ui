@@ -1,4 +1,6 @@
 {
+  "mcpServer.catalog.settingsNotSaved": "{name} is already connected. Your submitted settings were not saved. Use the existing server actions to continue.",
+  "mcpServer.catalog.oauth.discoveryPermission": "{name} is authorized, but you do not have permission to discover its components. Ask someone with permission to refresh this server.",
   "mcpServer.exposure.action": "Expose components",
   "mcpServer.exposure.actionFor": "Expose components for {name}",
   "mcpServer.exposure.loadError": "Unable to load this MCP server. Try again.",

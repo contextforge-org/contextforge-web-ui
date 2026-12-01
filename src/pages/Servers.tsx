@@ -49,7 +49,7 @@ export function Servers() {
   const [allServers, setAllServers] = useState<MCPServer[]>([]);
   const unexposed = useGatewayExposureStatus(
     allServers.map((server) => server.id),
-    canExpose && !exposureGatewayId,
+    canExpose,
   );
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
