@@ -1,3 +1,4 @@
+import { useRef, useState } from "react";
 import { Settings } from "lucide-react";
 import { useIntl } from "react-intl";
 import { Button } from "@/components/ui/button";
@@ -14,10 +15,22 @@ export function ExposeComponentsButton({
   onClick: () => void;
 }) {
   const intl = useIntl();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
   return (
-    <Tooltip>
+    <Tooltip
+      open={open}
+      onOpenChange={(next) => {
+        const trigger = triggerRef.current;
+        const focusedWithoutKeyboard =
+          trigger === document.activeElement && !trigger?.matches(":focus-visible");
+        if (next && focusedWithoutKeyboard) return;
+        setOpen(next);
+      }}
+    >
       <TooltipTrigger asChild>
         <Button
+          ref={triggerRef}
           id={`expose-components-${gatewayId}`}
           type="button"
           variant="ghost"
