@@ -142,6 +142,34 @@ describe("Servers", () => {
     expect(associationCalls).toBe(1);
   });
 
+  it("cancels exposure back to the server list", async () => {
+    const user = userEvent.setup();
+    const actual = await vi.importActual<typeof import("@/hooks/useGatewayExposureStatus")>(
+      "@/hooks/useGatewayExposureStatus",
+    );
+    vi.mocked(useGatewayExposureStatus).mockImplementation(actual.useGatewayExposureStatus);
+    vi.mocked(api.get).mockImplementation(async (path) => {
+      if (path.endsWith("/impact-preview")) return { gatewayId: "server-0", servers: [] };
+      if (path.includes("/v1/mcp-servers?"))
+        return { gateways: [mockServerDetails], nextCursor: null };
+      if (path === "/v1/mcp-servers/server-0") return mockServerDetails;
+      return [];
+    });
+    renderWithRouter(<Servers />);
+    await user.click(
+      await screen.findByRole("button", { name: "Expose components for Test Server 0" }),
+    );
+    await screen.findByRole("heading", { name: "Expose MCP tools, resources, and prompts" });
+    expect(screen.queryByRole("button", { name: "Skip" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Expose components for Test Server 0" }),
+      ).toHaveFocus(),
+    );
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
   it.each(["servers.create", "gateways.read"])(
     "hides exposure actions without %s",
     async (permission) => {

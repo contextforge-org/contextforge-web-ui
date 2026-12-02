@@ -27,9 +27,18 @@ import type { Team } from "@/types/team";
 import { ServerCatalog } from "./ServerCatalog";
 
 vi.mock("@/components/gateways/GatewayExposureStep", () => ({
-  GatewayExposureStep: ({ gatewayId, onBack }: { gatewayId: string; onBack: () => void }) => (
+  GatewayExposureStep: ({
+    gatewayId,
+    onBack,
+    onCancel,
+  }: {
+    gatewayId: string;
+    onBack: () => void;
+    onCancel?: () => void;
+  }) => (
     <section aria-label="Expose components" data-gateway-id={gatewayId}>
       <button onClick={onBack}>Back to catalog</button>
+      {onCancel && <button onClick={onCancel}>Cancel</button>}
     </section>
   ),
 }));
@@ -258,6 +267,24 @@ describe("ServerCatalog", () => {
     expect(screen.queryByText("Expose components")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Actions for Globalping" }));
     expect(screen.getByRole("menuitem", { name: "Expose components" })).toBeVisible();
+  });
+
+  it("cancels a resumed exposure back to the catalog", async () => {
+    vi.mocked(useGatewayExposureStatus).mockReturnValue({ "gateway-globalping": true });
+    const user = userEvent.setup();
+    renderWithRouter(<ServerCatalog />);
+    await exposeFromCardMenu(user, "Globalping");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("region", { name: "Expose components" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Actions for Globalping" })).toBeVisible();
+  });
+
+  it("offers no cancel when exposure continues out of registration", async () => {
+    const user = userEvent.setup();
+    renderWithRouter(<ServerCatalog />);
+    await user.click(screen.getByRole("button", { name: "Add Public Notes" }));
+    expect(await screen.findByRole("region", { name: "Expose components" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
   });
 
   it("resumes exposure for a connected catalog entry without registering it again", async () => {

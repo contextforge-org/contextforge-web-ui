@@ -33,6 +33,8 @@ import type { Visibility } from "@/types/server";
 interface ExposeComponentsFormProps {
   gatewayId: string;
   gatewayName: string;
+  /** Set when the caller can return the user where they came from: offers Cancel instead of Skip. */
+  onCancel?: () => void;
   onSubmittingChange?: (isSubmitting: boolean) => void;
   visibility?: Visibility;
   teamId?: string;
@@ -140,6 +142,7 @@ function MCPObjectsTable({
 export function ExposeComponentsForm({
   gatewayId,
   gatewayName,
+  onCancel,
   onSubmittingChange,
   visibility = "public",
   teamId,
@@ -640,11 +643,11 @@ export function ExposeComponentsForm({
           <Button
             type="button"
             variant="ghost"
-            onClick={handleSkip}
+            onClick={onCancel ?? handleSkip}
             disabled={isCreating}
             className="h-10 rounded-md px-3 text-sm font-medium text-neutral-700 hover:bg-neutral-100 hover:text-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
           >
-            Skip
+            {onCancel ? "Cancel" : "Skip"}
           </Button>
           <Button
             type="button"

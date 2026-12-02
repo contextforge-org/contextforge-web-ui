@@ -499,6 +499,10 @@ test.describe("Server catalog page", () => {
       await page.getByRole("menuitem", { name: "Expose components" }).click();
       await expect(page.getByRole("checkbox", { name: /select search/i })).toBeVisible();
       expect(registerCalls).toBe(1);
+      // Resumed exposure cancels back to its own page; only registration offers Skip.
+      await expect(page.getByRole("button", { name: "Skip", exact: true })).toHaveCount(0);
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Public Notes", exact: true })).toBeVisible();
       // The MCP Servers list offers the same continuation after a full page load.
       await page.goto(APP.SERVERS);
       const resume = page.getByRole("button", { name: "Expose components for Public Notes" });
@@ -508,6 +512,9 @@ test.describe("Server catalog page", () => {
       await page.getByRole("button", { name: "Back", exact: true }).click();
       await expect(resume).toBeFocused();
       expect(associationCalls).toBe(checksBeforeExposure);
+      await resume.click();
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(resume).toBeFocused();
       await resume.click();
       await page.getByRole("checkbox", { name: /select search/i }).check();
       await page.getByRole("button", { name: "Expose components", exact: true }).click();
