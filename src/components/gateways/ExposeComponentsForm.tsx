@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Table,
   TableBody,
@@ -351,7 +352,15 @@ export function ExposeComponentsForm({
 
           <p className="text-sm leading-6 text-neutral-600 dark:text-neutral-400">
             ContextForge will create an endpoint that exposes selected components to AI clients as a{" "}
-            <span className="font-medium text-cyan-700 dark:text-cyan-400">virtual server</span>.
+            <Button
+              type="button"
+              variant="link"
+              onClick={() => navigate("/app/gateways")}
+              className="inline h-auto p-0 font-medium text-cyan-700 decoration-cyan-300 underline-offset-4 transition hover:text-cyan-800 hover:no-underline dark:text-cyan-400 dark:decoration-cyan-700 dark:hover:text-cyan-300"
+            >
+              virtual server
+            </Button>
+            .
           </p>
         </div>
 
@@ -607,10 +616,25 @@ export function ExposeComponentsForm({
             <h3 className="text-base font-medium text-neutral-950 dark:text-neutral-50">
               Require OAuth for inbound clients
             </h3>
-            <Info
-              className="h-4 w-4 text-neutral-500 dark:text-neutral-500"
-              aria-label="OAuth information"
-            />
+            <Popover>
+              <PopoverTrigger
+                type="button"
+                aria-label="OAuth information"
+                className="rounded text-neutral-500 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-neutral-500"
+              >
+                <Info className="h-4 w-4" aria-hidden="true" />
+              </PopoverTrigger>
+              <PopoverContent side="right" className="w-auto max-w-xs space-y-2 p-3 text-sm">
+                <p>
+                  Inbound clients are the AI clients that connect to this virtual server, which is
+                  separate from how ContextForge authenticates to the MCP server behind it.
+                </p>
+                <p>
+                  With this on, ContextForge rejects unauthenticated requests to the endpoint and
+                  publishes RFC 9728 metadata so OAuth-aware clients can discover how to authorize.
+                </p>
+              </PopoverContent>
+            </Popover>
           </div>
           <div className="flex items-start gap-3">
             <Switch
