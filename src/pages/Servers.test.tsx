@@ -1805,11 +1805,13 @@ describe("Servers", () => {
       // Radix lifts the modal's body pointer-events lock after unmount.
       await waitFor(() => expect(document.body.style.pointerEvents).not.toBe("none"));
       const panel = screen.getByRole("region", { name: /Test Server 0/i });
-      expect(within(panel).getByText("Authorization required")).toBeVisible();
-      expect(within(panel).getAllByText("Authorization required")).toHaveLength(1);
+      expect(within(panel).getByText("Authorize")).toBeVisible();
+      expect(within(panel).getAllByText("Authorize")).toHaveLength(1);
       await user.click(within(panel).getByRole("button", { name: "Authorize Test Server 0" }));
       expect(await screen.findByText("Fresh tool")).toBeVisible();
-      expect(screen.queryByText("Authorization required")).not.toBeInTheDocument();
+      expect(
+        within(screen.getByRole("region", { name: /Test Server 0/i })).queryByText("Authorize"),
+      ).not.toBeInTheDocument();
       expect(authorize).toHaveBeenCalledTimes(2);
     });
 
@@ -1967,8 +1969,12 @@ describe("Servers", () => {
       setupOAuth({ statusUnavailable: true });
       renderWithRouter(<Servers />, "/app/servers?selected=server-0");
       const panel = await screen.findByRole("region", { name: /Test Server 0/i });
-      expect(await within(panel).findByText("Authorization status unavailable")).toBeVisible();
-      expect(within(panel).queryByText("Authorization required")).not.toBeInTheDocument();
+      expect(
+        await within(panel).findByRole("button", {
+          name: "Check status for Test Server 0",
+        }),
+      ).toBeVisible();
+      expect(within(panel).queryByText("Authorize")).not.toBeInTheDocument();
     });
 
     it("prevents duplicate attempts and does not reopen closed details when a callback arrives", async () => {
@@ -2122,7 +2128,7 @@ describe("Servers", () => {
       );
       await waitFor(() => expect(chip).toHaveFocus());
       expect(screen.queryByRole("region", { name: /Test Server 0/i })).not.toBeInTheDocument();
-      expect(within(screen.getByRole("table")).getAllByText("Auth")).toHaveLength(2);
+      expect(within(screen.getByRole("table")).getAllByText("Authorize")).toHaveLength(2);
     });
 
     it("keeps expired-token wording after dismissing an authorization failure", async () => {
@@ -2140,7 +2146,7 @@ describe("Servers", () => {
       );
       const panel = screen.getByRole("region", { name: /Test Server 0/i });
       expect(within(panel).getByText("Authorization expired")).toBeVisible();
-      expect(within(panel).queryByText("Authorization required")).not.toBeInTheDocument();
+      expect(within(panel).queryByText("Authorize")).not.toBeInTheDocument();
     });
 
     it("does not offer authorization while the token status loads", async () => {

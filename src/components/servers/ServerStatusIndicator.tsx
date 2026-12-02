@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useIntl } from "react-intl";
 
 import {
@@ -42,6 +42,7 @@ export function ServerStatusIndicator({
 }: ServerStatusIndicatorProps) {
   const intl = useIntl();
   const [localAuthorizing, setIsAuthorizing] = useState(false);
+  const wasRetryableRef = useRef(false);
   const isAuthorizing = authorizing || localAuthorizing;
   const availability = getServerAvailability(server, oauthStatus);
   const presentation = getAvailabilityPresentation(availability);
@@ -56,6 +57,12 @@ export function ServerStatusIndicator({
   const label = isAuthorizing ? authorizingLabel : statusLabel;
   const fullLabel = intl.formatMessage({ id: presentation.labelId });
   const isAbbreviated = compact && presentation.shortLabelId !== presentation.labelId;
+
+  // A check started from this control reports progress in place. Anything else that
+  // resolves to "checking", a first page load included, keeps the plain indicator.
+  const isChecking = availability === "authorization_checking";
+  if (!isChecking) wasRetryableRef.current = canRetry;
+  const showRetry = Boolean(interactive && onRetry && (canRetry || wasRetryableRef.current));
 
   if (interactive && authorize) {
     const runAuthorize = async () => {
@@ -82,6 +89,33 @@ export function ServerStatusIndicator({
           <span className="col-start-1 row-start-1">{label}</span>
           <span className="invisible col-start-1 row-start-1" aria-hidden="true">
             {isAuthorizing ? statusLabel : authorizingLabel}
+          </span>
+        </span>
+      </button>
+    );
+  }
+
+  if (showRetry && onRetry) {
+    // Pinned to the unavailable presentation so a check in flight does not swap the icon.
+    const unavailablePresentation = getAvailabilityPresentation("authorization_unavailable");
+    const retryLabel = intl.formatMessage({ id: "mcpServer.status.retry" });
+    const checkingLabel = intl.formatMessage({ id: "mcpServer.status.authChecking.short" });
+    return (
+      <button
+        type="button"
+        onClick={onRetry}
+        disabled={isChecking}
+        aria-label={intl.formatMessage({ id: "mcpServer.status.retryFor" }, { name: server.name })}
+        className={cn(STATUS_INDICATOR_TRIGGER_CLASS, "disabled:opacity-70", className)}
+      >
+        <StatusIndicatorIcon
+          Icon={unavailablePresentation.Icon}
+          className={unavailablePresentation.iconClassName}
+        />
+        <span className="grid justify-items-start text-muted-foreground">
+          <span className="col-start-1 row-start-1">{isChecking ? checkingLabel : retryLabel}</span>
+          <span className="invisible col-start-1 row-start-1" aria-hidden="true">
+            {isChecking ? retryLabel : checkingLabel}
           </span>
         </span>
       </button>

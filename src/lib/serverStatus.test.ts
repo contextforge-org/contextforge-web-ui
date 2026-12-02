@@ -75,12 +75,18 @@ describe("server OAuth status precedence", () => {
     expect(getServerAvailability({ enabled: false, reachable: false }, oauthStatus)).toBe(expected);
   });
 
-  it("offers authorization only for missing and expired tokens", () => {
+  it("offers authorization for every token state the caller can act on", () => {
     expect(needsOAuthAuthorization(getServerAvailability(connected, ready("missing")))).toBe(true);
     expect(needsOAuthAuthorization(getServerAvailability(connected, ready("expired")))).toBe(true);
     expect(needsOAuthAuthorization(getServerAvailability(connected, ready("near_expiry")))).toBe(
-      false,
+      true,
     );
+    expect(needsOAuthAuthorization(getServerAvailability(connected, ready("valid")))).toBe(false);
+    expect(
+      needsOAuthAuthorization(
+        getServerAvailability(connected, { state: "unavailable", retryable: true }),
+      ),
+    ).toBe(false);
   });
 
   it("identifies only authorization availability states", () => {

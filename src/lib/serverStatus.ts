@@ -1,7 +1,7 @@
-import { Activity, CircleDashed, CircleSlash, type LucideIcon } from "lucide-react";
+import { Activity, CircleDashed, CircleSlash, KeyRound, type LucideIcon } from "lucide-react";
 
 import type { OAuthStatusEntry } from "@/api/oauth";
-import { STATUS_ICON } from "@/lib/status";
+import { STATUS_ICON, STATUS_TONE_CLASS } from "@/lib/status";
 
 export type ServerAvailability =
   | "active"
@@ -55,10 +55,10 @@ const PRESENTATION: Record<ServerAvailability, AvailabilityPresentation> = {
     emptyId: "gateways.details.noComponentsFound",
   },
   authorization_required: {
-    Icon: STATUS_ICON.warning,
-    iconClassName: "text-warning",
+    Icon: KeyRound,
+    iconClassName: STATUS_TONE_CLASS.info,
     labelId: "mcpServer.status.authRequired",
-    shortLabelId: "mcpServer.status.auth.short",
+    shortLabelId: "mcpServer.status.auth.authorize",
     detailId: "mcpServer.status.detail.authRequired",
     emptyId: "mcpServer.status.empty.authRequired",
   },
@@ -66,7 +66,7 @@ const PRESENTATION: Record<ServerAvailability, AvailabilityPresentation> = {
     Icon: STATUS_ICON.error,
     iconClassName: "text-destructive",
     labelId: "mcpServer.status.authExpired",
-    shortLabelId: "mcpServer.status.auth.short",
+    shortLabelId: "mcpServer.status.auth.reauthorize",
     detailId: "mcpServer.status.detail.authExpired",
     emptyId: "mcpServer.status.empty.authExpired",
   },
@@ -74,7 +74,7 @@ const PRESENTATION: Record<ServerAvailability, AvailabilityPresentation> = {
     Icon: STATUS_ICON.warning,
     iconClassName: "text-warning",
     labelId: "mcpServer.status.authExpiring",
-    shortLabelId: "mcpServer.status.auth.short",
+    shortLabelId: "mcpServer.status.auth.reauthorize",
     detailId: "mcpServer.status.detail.authExpiring",
     // Authorization still holds, so an empty list is not an authorization problem.
     emptyId: "gateways.details.noComponentsFound",
@@ -83,13 +83,13 @@ const PRESENTATION: Record<ServerAvailability, AvailabilityPresentation> = {
     Icon: CircleDashed,
     iconClassName: "text-muted-foreground",
     labelId: "mcpServer.status.authChecking",
-    shortLabelId: "mcpServer.status.authChecking",
+    shortLabelId: "mcpServer.status.authChecking.short",
     detailId: "mcpServer.status.detail.authChecking",
     emptyId: "mcpServer.status.empty.authChecking",
   },
   authorization_unavailable: {
-    Icon: STATUS_ICON.warning,
-    iconClassName: "text-muted-foreground",
+    Icon: STATUS_ICON.info,
+    iconClassName: STATUS_TONE_CLASS.info,
     labelId: "mcpServer.status.authUnavailable",
     shortLabelId: "mcpServer.status.unavailable",
     detailId: "mcpServer.status.detail.authUnavailable",
@@ -144,7 +144,11 @@ export function getAvailabilityPresentation(availability: ServerAvailability) {
 }
 
 export function needsOAuthAuthorization(availability: ServerAvailability): boolean {
-  return availability === "authorization_required" || availability === "authorization_expired";
+  return (
+    availability === "authorization_required" ||
+    availability === "authorization_expired" ||
+    availability === "authorization_expiring"
+  );
 }
 
 export function isAuthorizationAvailability(availability: ServerAvailability): boolean {

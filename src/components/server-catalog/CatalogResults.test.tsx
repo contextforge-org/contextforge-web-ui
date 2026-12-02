@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import type { CatalogServer } from "@/generated/types";
@@ -152,11 +152,46 @@ describe("CatalogResults", () => {
       />,
     );
 
-    expect(screen.getByText("Authorization expired")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Actions for GitHub" }));
-    await user.click(screen.getByRole("menuitem", { name: "Authorize" }));
+    await user.click(screen.getByRole("button", { name: "Reauthorize GitHub" }));
 
     expect(onAuthorize).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a status check in the button it was started from", () => {
+    const oauthServer: CatalogServer = {
+      ...availableServer,
+      id: "github",
+      name: "GitHub",
+      auth_type: "OAuth2.1",
+      is_registered: true,
+      gateway_id: "gateway-github",
+    };
+    const results = (entry: import("@/api/oauth").OAuthStatusEntry) => (
+      <CatalogResults
+        servers={[oauthServer]}
+        emptyStateMessageId="mcpServer.catalog.empty"
+        onView={vi.fn()}
+        onAdd={vi.fn()}
+        addingServerIds={new Set()}
+        onTest={vi.fn()}
+        onAuthorize={vi.fn()}
+        onDisconnect={vi.fn()}
+        getTestAction={() => ({ kind: "generic", availability: "hidden" })}
+        canDisconnect={false}
+        oauthStatuses={{ "gateway-github": entry }}
+      />
+    );
+    const { rerender } = renderWithProviders(results({ state: "unavailable", retryable: true }));
+
+    expect(screen.getByRole("button", { name: "Check status for GitHub" })).toBeEnabled();
+
+    rerender(results({ state: "loading" }));
+
+    const checking = screen.getByRole("button", { name: "Check status for GitHub" });
+    expect(checking).toBeDisabled();
+    expect(within(checking).getByText("Checking...")).toBeVisible();
+    expect(within(checking).getByText("Check status")).toHaveClass("invisible");
+    expect(screen.queryByText("Checking authorization")).not.toBeInTheDocument();
   });
 
   it("disables every mutation while OAuth authorization is pending", async () => {
@@ -201,16 +236,17 @@ describe("CatalogResults", () => {
       />,
     );
 
+    const authorize = screen.getByRole("button", { name: "Reauthorize GitHub" });
+    expect(authorize).toBeDisabled();
+    await user.click(authorize);
+
     await user.click(screen.getByRole("button", { name: "Actions for GitHub" }));
     const test = screen.getByRole("menuitem", { name: "Test connection" });
-    const authorize = screen.getByRole("menuitem", { name: "Authorize" });
     const disconnect = screen.getByRole("menuitem", { name: "Disconnect" });
     expect(test).toHaveAttribute("aria-disabled", "true");
-    expect(authorize).toHaveAttribute("aria-disabled", "true");
     expect(disconnect).toHaveAttribute("aria-disabled", "true");
 
     await user.click(test);
-    await user.click(authorize);
     await user.click(disconnect);
     expect(onTest).not.toHaveBeenCalled();
     expect(onAuthorize).not.toHaveBeenCalled();
@@ -270,7 +306,7 @@ describe("CatalogResults", () => {
       />,
     );
 
-    expect(screen.getByText("Authorization expires soon")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Reauthorize / })).toBeInTheDocument();
     expect(screen.getByText("Connected")).toBeInTheDocument();
   });
 
@@ -301,7 +337,7 @@ describe("CatalogResults", () => {
       />,
     );
 
-    expect(screen.getByText("Authorization status unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Status unavailable")).toBeInTheDocument();
     expect(screen.queryByText("Needs authorization")).not.toBeInTheDocument();
     expect(onAuthorize).not.toHaveBeenCalled();
   });
@@ -331,7 +367,7 @@ describe("CatalogResults", () => {
       />,
     );
 
-    expect(screen.getByText("Authorization status unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Status unavailable")).toBeInTheDocument();
     expect(screen.queryByText("Connected")).not.toBeInTheDocument();
   });
 
@@ -357,7 +393,7 @@ describe("CatalogResults", () => {
       />,
     );
 
-    expect(screen.getByText("Authorization status unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Status unavailable")).toBeInTheDocument();
     expect(screen.queryByText("Connected")).not.toBeInTheDocument();
   });
 

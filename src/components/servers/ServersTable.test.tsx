@@ -423,7 +423,7 @@ describe("ServersTable", () => {
     expect(screen.getByText("Offline")).toBeInTheDocument();
   });
 
-  it("shows 'Auth' when the caller has no OAuth token", () => {
+  it("shows 'Authorize' when the caller has no OAuth token", () => {
     renderTable(
       <ServersTable
         servers={[makeServer({ enabled: true, reachable: true, authType: "oauth" })]}
@@ -443,7 +443,7 @@ describe("ServersTable", () => {
         }}
       />,
     );
-    expect(screen.getByText("Auth")).toBeInTheDocument();
+    expect(screen.getByText("Authorize")).toBeInTheDocument();
   });
 
   it("starts authorization from the status rather than explaining it", async () => {

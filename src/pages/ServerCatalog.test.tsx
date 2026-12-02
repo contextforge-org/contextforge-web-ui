@@ -956,9 +956,7 @@ describe("ServerCatalog", () => {
     mockFetchToolsAfterOAuth.mockRejectedValue(new Error("component refresh failed"));
     renderWithRouter(<ServerCatalog />);
 
-    expect(await screen.findByText("Needs authorization")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Actions for GitHub" }));
-    await user.click(screen.getByRole("menuitem", { name: "Authorize" }));
+    await user.click(await screen.findByRole("button", { name: "Authorize GitHub" }));
 
     expect(
       await screen.findByText(
@@ -994,9 +992,7 @@ describe("ServerCatalog", () => {
     mockTriggerOAuthAuthorization.mockRejectedValue(new OAuthCancelledError());
     renderWithRouter(<ServerCatalog />);
 
-    expect(await screen.findByText("Needs authorization")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Actions for GitHub" }));
-    await user.click(screen.getByRole("menuitem", { name: "Authorize" }));
+    await user.click(await screen.findByRole("button", { name: "Authorize GitHub" }));
 
     await waitFor(() =>
       expect(mockTriggerOAuthAuthorization).toHaveBeenCalledWith("gateway-github"),
@@ -1034,9 +1030,7 @@ describe("ServerCatalog", () => {
     });
     renderWithRouter(<ServerCatalog />);
 
-    expect(await screen.findByText("Needs authorization")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Actions for GitHub" }));
-    await user.click(screen.getByRole("menuitem", { name: "Authorize" }));
+    await user.click(await screen.findByRole("button", { name: "Authorize GitHub" }));
 
     await waitFor(() =>
       expect(mockTriggerOAuthAuthorization).toHaveBeenCalledWith("gateway-github"),

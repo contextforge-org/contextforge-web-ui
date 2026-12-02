@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 
-import { renderWithProviders, screen } from "@/test/test-utils";
+import { renderWithProviders, screen, within } from "@/test/test-utils";
 import type { OAuthTokenStatus } from "@/api/oauth";
 import { ServerStatusIndicator } from "./ServerStatusIndicator";
 
@@ -127,7 +127,7 @@ describe("ServerStatusIndicator", () => {
       <ServerStatusIndicator server={server} oauthStatus={readyOAuthStatus("missing")} />,
     );
 
-    await user.click(screen.getByRole("button", { name: /status: Authorization required/i }));
+    await user.click(screen.getByRole("button", { name: /status: Authorize/i }));
 
     expect(await screen.findByText(/You have not authorized this server/)).toBeInTheDocument();
   });
@@ -143,12 +143,37 @@ describe("ServerStatusIndicator", () => {
       />,
     );
 
-    await user.click(
-      screen.getByRole("button", { name: /status: Authorization status unavailable/i }),
+    await user.click(screen.getByRole("button", { name: "Check status for github-notify" }));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the check in its own control while it runs", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderWithProviders(
+      <ServerStatusIndicator
+        server={server}
+        oauthStatus={{ state: "unavailable", retryable: true }}
+        onRetry={vi.fn()}
+      />,
     );
 
-    await user.click(screen.getByRole("button", { name: "Retry status for github-notify" }));
-    expect(onRetry).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole("button", { name: "Check status for github-notify" }));
+    rerender(
+      <ServerStatusIndicator
+        server={server}
+        oauthStatus={{ state: "loading" }}
+        onRetry={vi.fn()}
+      />,
+    );
+
+    // Same control, same icon: only the label changes, and both labels hold the width.
+    const checking = screen.getByRole("button", { name: "Check status for github-notify" });
+    expect(checking).toBeDisabled();
+    expect(within(checking).getByText("Checking...")).toBeVisible();
+    expect(within(checking).getByText("Check status")).toHaveClass("invisible");
+    expect(
+      screen.queryByRole("button", { name: /status: Checking authorization/i }),
+    ).not.toBeInTheDocument();
   });
 
   it("holds the pending label while the flow is open", async () => {
@@ -172,20 +197,20 @@ describe("ServerStatusIndicator", () => {
     const trigger = screen.getByRole("button", { name: "Authorize github-notify" });
     expect(trigger).toBeDisabled();
     expect(trigger).toHaveTextContent("Authorizing...");
-    expect(screen.getByText("Authorization required")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByText("Authorize")).toHaveAttribute("aria-hidden", "true");
 
     release?.();
   });
 
   it("announces the full status word where the label is abbreviated", () => {
     renderWithProviders(
-      <ServerStatusIndicator server={server} oauthStatus={readyOAuthStatus("missing")} compact />,
+      <ServerStatusIndicator server={server} oauthStatus={readyOAuthStatus("expired")} compact />,
     );
 
-    expect(screen.getByText("Auth")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByText("Reauthorize")).toHaveAttribute("aria-hidden", "true");
     expect(
       screen.getByRole("button", {
-        name: "github-notify status: Authorization required. Show details",
+        name: "github-notify status: Authorization expired. Show details",
       }),
     ).toBeInTheDocument();
   });
