@@ -3,6 +3,7 @@
   "mcpServer.catalog.oauth.discoveryPermission": "{name} está autorizado, pero no tienes permiso para descubrir sus componentes. Pide a alguien con permiso que actualice este servidor.",
   "mcpServer.exposure.action": "Exponer componentes",
   "mcpServer.exposure.actionFor": "Exponer componentes de {name}",
+  "mcpServer.exposure.tooltip": "Expón componentes en un servidor virtual.",
   "mcpServer.exposure.loadError": "No se pudo cargar este servidor MCP. Inténtalo de nuevo.",
   "mcpServer.exposure.back": "Volver",
   "mcpServer.title": "Servidores MCP",

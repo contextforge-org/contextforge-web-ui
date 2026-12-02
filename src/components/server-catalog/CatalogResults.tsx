@@ -5,7 +5,6 @@ import { useIntl } from "react-intl";
 import { STATUS_ICON, STATUS_TONE_CLASS } from "@/lib/status";
 import { isRetryableOAuthStatus, type OAuthStatusEntry } from "@/api/oauth";
 
-import { ExposeComponentsAction } from "@/components/gateways/ExposeComponentsAction";
 import { EmptyStatePlaceholder } from "@/components/dashboard/EmptyStatePlaceholder";
 import { CatalogLogo } from "@/components/server-catalog/CatalogLogo";
 import { Button } from "@/components/ui/button";
@@ -299,6 +298,14 @@ function CatalogCard({
                           {intl.formatMessage({ id: "mcpServer.catalog.test" })}
                         </DropdownMenuItem>
                       )}
+                      {onExpose && oauthUsable && (
+                        <DropdownMenuItem
+                          disabled={isAdding || isDisconnecting}
+                          onSelect={onExpose}
+                        >
+                          {intl.formatMessage({ id: "mcpServer.exposure.action" })}
+                        </DropdownMenuItem>
+                      )}
                       {oauthState.canAuthorize && server.gateway_id && (
                         <DropdownMenuItem
                           disabled={isAdding || isDisconnecting}
@@ -396,15 +403,6 @@ function CatalogCard({
                 </StatusIndicator>
               )}
             </div>
-            {server.is_registered && oauthUsable && onExpose && (
-              <div className="mt-3">
-                <ExposeComponentsAction
-                  name={server.name}
-                  onClick={onExpose}
-                  disabled={isAdding || isDisconnecting}
-                />
-              </div>
-            )}
             {renderOAuthValidation?.(server)}
           </CardContent>
         </article>

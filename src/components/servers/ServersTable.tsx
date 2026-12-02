@@ -18,7 +18,7 @@ import { formatLocalDateTime } from "../../utils/formatDate";
 import { CopyButton } from "@/components/ui/copy-button";
 import { TruncatedText } from "@/components/ui/truncated-text";
 import type { OAuthStatusEntry } from "@/api/oauth";
-import { ExposeComponentsAction } from "@/components/gateways/ExposeComponentsAction";
+import { ExposeComponentsButton } from "@/components/gateways/ExposeComponentsButton";
 import { isOAuthServer } from "@/lib/serverStatus";
 import { ServerStatusIndicator } from "./ServerStatusIndicator";
 
@@ -178,6 +178,13 @@ export function ServersTable({
                           { count: promptsCount },
                         )}
                       </span>
+                      {unexposedGatewayIds[server.id] && onExpose && canExpose && (
+                        <ExposeComponentsButton
+                          gatewayId={server.id}
+                          name={server.name}
+                          onClick={() => onExpose(server.id)}
+                        />
+                      )}
                     </div>
                   </TableCell>
                   <TableCell className="px-4 py-2.5 text-xs text-muted-foreground">
@@ -218,15 +225,6 @@ export function ServersTable({
                       onRetry={onRetryOAuthStatus && (() => onRetryOAuthStatus(server.id))}
                       compact
                     />
-                    {unexposedGatewayIds[server.id] && onExpose && canExpose && (
-                      <div className="mt-2">
-                        <ExposeComponentsAction
-                          gatewayId={server.id}
-                          name={server.name}
-                          onClick={() => onExpose(server.id)}
-                        />
-                      </div>
-                    )}
                     {renderOAuthValidation?.(server, "actions")}
                   </TableCell>
                   <TableCell className="px-4 py-2.5 text-right">

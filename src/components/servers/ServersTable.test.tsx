@@ -58,6 +58,38 @@ describe("ServersTable", () => {
     expect(onExpose).toHaveBeenCalledWith(server.id);
   });
 
+  it("places the exposure action with the component counts, clear of the status cell", () => {
+    const server = makeServer();
+    const { container } = renderTable(
+      <ServersTable
+        servers={[server]}
+        isLoading={false}
+        unexposedGatewayIds={{ [server.id]: true }}
+        onExpose={vi.fn()}
+      />,
+    );
+    const action = screen.getByRole("button", { name: "Expose components for Test Server" });
+    expect(action.closest("td")).toHaveTextContent("0 tools•0 resources•0 prompts");
+    expect(container.querySelector("[data-server-status]")).not.toContainElement(action);
+  });
+
+  it("describes the exposure action on hover", async () => {
+    const user = userEvent.setup();
+    const server = makeServer();
+    renderTable(
+      <ServersTable
+        servers={[server]}
+        isLoading={false}
+        unexposedGatewayIds={{ [server.id]: true }}
+        onExpose={vi.fn()}
+      />,
+    );
+    await user.hover(screen.getByRole("button", { name: "Expose components for Test Server" }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Expose components to a virtual server.",
+    );
+  });
+
   it.each(["unreachable", "connecting", "inactive"])(
     "allows saved components to be exposed while the source is %s",
     async (state) => {

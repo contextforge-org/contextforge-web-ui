@@ -174,6 +174,11 @@ function getFilterSection(name: string): HTMLElement {
   return screen.getByRole("group", { name });
 }
 
+async function exposeFromCardMenu(user: UserEvent, name: string) {
+  await user.click(screen.getByRole("button", { name: `Actions for ${name}` }));
+  await user.click(screen.getByRole("menuitem", { name: "Expose components" }));
+}
+
 async function openFilters(user: UserEvent) {
   await user.click(screen.getByRole("button", { name: /^Filters(, \d+ active)?$/ }));
 }
@@ -246,11 +251,20 @@ describe("ServerCatalog", () => {
     mockFetchToolsAfterOAuth.mockResolvedValue({ success: true, message: "Tools fetched" });
   });
 
+  it("keeps the exposure action in the card menu, clear of the card itself", async () => {
+    vi.mocked(useGatewayExposureStatus).mockReturnValue({ "gateway-globalping": true });
+    const user = userEvent.setup();
+    renderWithRouter(<ServerCatalog />);
+    expect(screen.queryByText("Expose components")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Actions for Globalping" }));
+    expect(screen.getByRole("menuitem", { name: "Expose components" })).toBeVisible();
+  });
+
   it("resumes exposure for a connected catalog entry without registering it again", async () => {
     vi.mocked(useGatewayExposureStatus).mockReturnValue({ "gateway-globalping": true });
     const user = userEvent.setup();
     renderWithRouter(<ServerCatalog />);
-    await user.click(screen.getByRole("button", { name: "Expose components for Globalping" }));
+    await exposeFromCardMenu(user, "Globalping");
     expect(screen.getByRole("region", { name: "Expose components" })).toHaveAttribute(
       "data-gateway-id",
       "gateway-globalping",
@@ -265,9 +279,9 @@ describe("ServerCatalog", () => {
       vi.mocked(useGatewayExposureStatus).mockReturnValue({ "gateway-globalping": true });
       const user = userEvent.setup();
       renderWithRouter(<ServerCatalog />);
-      expect(
-        screen.queryByRole("button", { name: "Expose components for Globalping" }),
-      ).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Actions for Globalping" }));
+      expect(screen.queryByRole("menuitem", { name: "Expose components" })).not.toBeInTheDocument();
+      await user.keyboard("{Escape}");
       await user.click(screen.getByRole("button", { name: "Add Public Notes" }));
       await waitFor(() => expect(mockRegisterCatalogServer).toHaveBeenCalledOnce());
       expect(screen.queryByRole("region", { name: "Expose components" })).not.toBeInTheDocument();
@@ -303,7 +317,7 @@ describe("ServerCatalog", () => {
         await user.click(screen.getByRole("button", { name: "Add Secret Service" }));
         await user.type(screen.getByLabelText(/^API key/), "unsaved-key");
       } else {
-        await user.click(screen.getByRole("button", { name: "Expose components for Globalping" }));
+        await exposeFromCardMenu(user, "Globalping");
       }
       await act(async () =>
         registration.resolve({ success: true, server_id: "late-source", message: "Registered" }),
