@@ -65,6 +65,7 @@
   "mcpServer.table.visibility": "Visibility",
   "mcpServer.table.status": "Status",
   "mcpServer.table.actions": "Actions",
+  "mcpServer.table.components.none": "0 components",
   "mcpServer.table.components.tools": "{count, plural, one {# tool} other {# tools}}",
   "mcpServer.table.components.resources": "{count, plural, one {# resource} other {# resources}}",
   "mcpServer.table.components.prompts": "{count, plural, one {# prompt} other {# prompts}}",

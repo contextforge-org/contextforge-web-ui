@@ -69,7 +69,7 @@ describe("ServersTable", () => {
       />,
     );
     const action = screen.getByRole("button", { name: "Expose components for Test Server" });
-    expect(action.closest("td")).toHaveTextContent("0 tools•0 resources•0 prompts");
+    expect(action.closest("td")).toHaveTextContent("0 components");
     expect(container.querySelector("[data-server-status]")).not.toContainElement(action);
   });
 
@@ -208,13 +208,6 @@ describe("ServersTable", () => {
     expect(screen.getByText("7 tools")).toBeInTheDocument();
   });
 
-  it("shows 0 tools when toolCount is absent", () => {
-    renderTable(
-      <ServersTable servers={[makeServer({})]} isLoading={false} onEdit={noop} onDelete={noop} />,
-    );
-    expect(screen.getByText("0 tools")).toBeInTheDocument();
-  });
-
   it("shows resourceCount and promptCount", () => {
     const server = makeServer({
       resourceCount: 3,
@@ -227,12 +220,22 @@ describe("ServersTable", () => {
     expect(screen.getByText("2 prompts")).toBeInTheDocument();
   });
 
-  it("shows 0 resources and 0 prompts when count fields are absent", () => {
+  it("omits the component types a server has none of", () => {
+    const server = makeServer({ toolCount: 0, resourceCount: 2, promptCount: 1 });
+    renderTable(
+      <ServersTable servers={[server]} isLoading={false} onEdit={noop} onDelete={noop} />,
+    );
+    const row = screen.getByRole("row", { name: /Test Server/ });
+    expect(row).toHaveTextContent("2 resources•1 prompt");
+    expect(screen.queryByText("0 tools")).not.toBeInTheDocument();
+  });
+
+  it("shows a single total when every count is zero or absent", () => {
     renderTable(
       <ServersTable servers={[makeServer({})]} isLoading={false} onEdit={noop} onDelete={noop} />,
     );
-    expect(screen.getByText("0 resources")).toBeInTheDocument();
-    expect(screen.getByText("0 prompts")).toBeInTheDocument();
+    expect(screen.getByText("0 components")).toBeInTheDocument();
+    expect(screen.queryByText("0 tools")).not.toBeInTheDocument();
   });
 
   // ── Last seen cell ──────────────────────────────────────────────────────────
