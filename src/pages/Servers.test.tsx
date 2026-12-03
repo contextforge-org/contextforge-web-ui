@@ -50,7 +50,12 @@ vi.mock("@/auth/useAuth", () => ({
 }));
 
 import { api, ApiError } from "@/api/client";
-import { OAuthAuthorizationError, OAuthCancelledError, serversApi } from "@/api/servers";
+import {
+  OAuthAuthorizationError,
+  OAuthCancelledError,
+  OAuthTimeoutError,
+  serversApi,
+} from "@/api/servers";
 
 const mockToastSuccess = vi.mocked(toast.success);
 const mockToastError = vi.mocked(toast.error);
@@ -1863,6 +1868,95 @@ describe("Servers", () => {
         ).toHaveFocus(),
       );
     });
+
+    it("releases a timed-out attempt and retries from the existing failure dialog", async () => {
+      const user = userEvent.setup();
+      const { authorize, discover } = setupOAuth();
+      let expire!: () => void;
+      authorize.mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            expire = () => reject(new OAuthTimeoutError());
+          }),
+      );
+      renderWithRouter(<Servers />);
+      const button = await screen.findByRole("button", { name: "Authorize Test Server 0" });
+      await user.click(button);
+      expect(button).toBeDisabled();
+      await act(async () => expire());
+      const dialog = screen.getByRole("dialog", {
+        name: "OAuth authorization failed for Test Server 0",
+      });
+      expect(
+        within(dialog).getByText(
+          "Authorization timed out. Try again to open a new authorization window.",
+        ),
+      ).toBeVisible();
+      expect(button).toBeEnabled();
+      expect(discover).not.toHaveBeenCalled();
+      await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(discover).toHaveBeenCalledWith("server-0"));
+      expect(authorize).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    it("allows retry after an attempt started in the drawer times out after the drawer closes", async () => {
+      const user = userEvent.setup();
+      const { authorize } = setupOAuth();
+      let expire!: () => void;
+      let signal!: AbortSignal;
+      authorize.mockImplementationOnce((_id, _popup, attemptSignal) => {
+        signal = attemptSignal!;
+        return new Promise((_, reject) => {
+          expire = () => reject(new OAuthTimeoutError());
+        });
+      });
+      renderWithRouter(<Servers />, "/app/servers?selected=server-0");
+      const details = await screen.findByRole("region", { name: /Test Server 0/i });
+      await user.click(await screen.findByRole("tab", { name: "Components" }));
+      await user.click(
+        await within(details).findByRole("button", { name: "Authorize Test Server 0" }),
+      );
+      await user.click(within(details).getByRole("button", { name: "Close MCP server details" }));
+      const row = screen.getByRole("row", { name: /Test Server 0/ });
+      expect(within(row).getByRole("button", { name: "Authorize Test Server 0" })).toBeDisabled();
+      expect(signal.aborted).toBe(false);
+      await act(async () => expire());
+      const dialog = screen.getByRole("dialog", {
+        name: "OAuth authorization failed for Test Server 0",
+      });
+      await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+      expect(authorize).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole("region", { name: /Test Server 0/i })).not.toBeInTheDocument();
+    });
+
+    it.each(["success", "failure"])(
+      "aborts on unmount and ignores late %s before starting discovery",
+      async (outcome) => {
+        const user = userEvent.setup();
+        const { authorize, discover } = setupOAuth();
+        let finish!: () => void;
+        let signal!: AbortSignal;
+        authorize.mockImplementationOnce((_id, _popup, attemptSignal) => {
+          signal = attemptSignal!;
+          // Deliberately ignore abort to exercise the page's stale-result guard.
+          return new Promise((resolve, reject) => {
+            finish = () =>
+              outcome === "success"
+                ? resolve({ type: "oauth_callback", status: "success" })
+                : reject(new OAuthTimeoutError());
+          });
+        });
+        const { unmount } = renderWithRouter(<Servers />);
+        await user.click(await screen.findByRole("button", { name: "Authorize Test Server 0" }));
+        expect(signal.aborted).toBe(false);
+        unmount();
+        expect(signal.aborted).toBe(true);
+        await act(async () => finish());
+        expect(discover).not.toHaveBeenCalled();
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      },
+    );
 
     it("retries directly from the failure dialog", async () => {
       const user = userEvent.setup();
