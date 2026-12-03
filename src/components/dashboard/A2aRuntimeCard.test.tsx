@@ -41,6 +41,37 @@ describe("A2aRuntimeCard", () => {
     expect(screen.getByText("94.2%")).toBeInTheDocument();
   });
 
+  it("shows a healthy status when at least one agent is active", () => {
+    mockUseA2aMetrics.mockReturnValue(state());
+    renderWithProviders(<A2aRuntimeCard />);
+
+    expect(screen.getByText("Healthy")).toBeInTheDocument();
+  });
+
+  it("shows no active agents when every agent is disabled", () => {
+    mockUseA2aMetrics.mockReturnValue(
+      state({
+        metrics: {
+          totalAgents: 3,
+          activeAgents: 0,
+          totalInteractions: 0,
+          successRate: 0,
+          avgResponseTime: 0,
+        },
+      }),
+    );
+    renderWithProviders(<A2aRuntimeCard />);
+
+    expect(screen.getByText("No active agents")).toBeInTheDocument();
+  });
+
+  it("omits the status while loading", () => {
+    mockUseA2aMetrics.mockReturnValue(state({ status: "loading", metrics: undefined }));
+    renderWithProviders(<A2aRuntimeCard />);
+
+    expect(screen.queryByText("Healthy")).not.toBeInTheDocument();
+  });
+
   it("renders the response time as a duration, converted from seconds", () => {
     mockUseA2aMetrics.mockReturnValue(state());
     renderWithProviders(<A2aRuntimeCard />);
