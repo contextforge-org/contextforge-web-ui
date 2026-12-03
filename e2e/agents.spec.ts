@@ -1133,9 +1133,7 @@ test.describe("Agents page", () => {
 
         await openEdit(page);
 
-        await expect(
-          page.getByText("Uses Bearer token. The stored credential is not shown."),
-        ).toBeVisible();
+        await expect(page.getByText("A bearer token is stored for this agent.")).toBeVisible();
         await expect(page.getByText("Authentication type", { exact: true })).toBeVisible();
         await expect(page.locator("body")).not.toContainText("super-secret-token");
 
@@ -1153,7 +1151,7 @@ test.describe("Agents page", () => {
         const bodies = await mockEditableAgent(page, WITH_BEARER);
 
         await openEdit(page);
-        await page.getByRole("button", { name: "Change credentials" }).click();
+        await page.getByRole("button", { name: "Replace token" }).click();
         await authTab(page, "authheaders").click();
         await page.getByPlaceholder("e.g. X-API-Key...").fill("X-API-Key");
         await page.getByPlaceholder("Add header value...").fill("new-key-value");
@@ -1172,7 +1170,7 @@ test.describe("Agents page", () => {
         const bodies = await mockEditableAgent(page, WITH_BEARER);
 
         await openEdit(page);
-        await page.getByRole("button", { name: "Change credentials" }).click();
+        await page.getByRole("button", { name: "Replace token" }).click();
         await authTab(page, "bearer").click();
         await page.getByPlaceholder("Paste bearer token...").fill("fresh-token");
         await save(page).click();
@@ -1185,7 +1183,7 @@ test.describe("Agents page", () => {
         const bodies = await mockEditableAgent(page, WITH_BEARER);
 
         await openEdit(page);
-        await page.getByRole("button", { name: "Change credentials" }).click();
+        await page.getByRole("button", { name: "Replace token" }).click();
         await authTab(page, "none").click();
         await save(page).click();
 
@@ -1197,7 +1195,7 @@ test.describe("Agents page", () => {
         const bodies = await mockEditableAgent(page, WITH_BEARER);
 
         await openEdit(page);
-        await page.getByRole("button", { name: "Change credentials" }).click();
+        await page.getByRole("button", { name: "Replace token" }).click();
         await authTab(page, "bearer").click();
         await save(page).click();
 
@@ -1209,10 +1207,10 @@ test.describe("Agents page", () => {
         const bodies = await mockEditableAgent(page, WITH_BEARER);
 
         await openEdit(page);
-        await page.getByRole("button", { name: "Change credentials" }).click();
+        await page.getByRole("button", { name: "Replace token" }).click();
         await authTab(page, "bearer").click();
         await page.getByPlaceholder("Paste bearer token...").fill("typed-and-dropped");
-        await page.getByRole("button", { name: "Keep the stored credential" }).click();
+        await page.getByRole("button", { name: "Cancel" }).first().click();
         await save(page).click();
 
         await expect(nameField(page)).toBeHidden();
@@ -1223,18 +1221,18 @@ test.describe("Agents page", () => {
         await mockEditableAgent(page, WITH_BEARER);
 
         await openEdit(page);
-        await page.getByRole("button", { name: "Change credentials" }).click();
+        await page.getByRole("button", { name: "Replace token" }).click();
 
         await expect(authTab(page, "authheaders")).toBeVisible();
         await expect(authTab(page, "oauth")).toHaveCount(0);
       });
 
-      test("says no credential is stored for an agent without one", async ({ page }) => {
+      test("says an agent without a credential has no authentication", async ({ page }) => {
         await mockEditableAgent(page);
 
         await openEdit(page);
 
-        await expect(page.getByText("No credential is stored.")).toBeVisible();
+        await expect(page.getByText("This agent has no authentication.")).toBeVisible();
       });
     });
 

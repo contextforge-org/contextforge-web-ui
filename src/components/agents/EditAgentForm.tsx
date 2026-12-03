@@ -14,6 +14,7 @@ import { VisibilityFields } from "./VisibilityFields";
 import {
   AGENT_AUTH_TYPES,
   PROTOCOL_VERSIONS,
+  type AgentAuthType,
   type ProtocolBinding,
   type ProtocolVersion,
 } from "./manualAgent";
@@ -23,6 +24,24 @@ import {
  * fields are shared with the connect form; an agent that uses it keeps its settings.
  */
 const EDITABLE_AUTH_TYPES = AGENT_AUTH_TYPES.filter((type) => type !== "oauth");
+
+/** What the form says about a credential it keeps, and the button that replaces it. */
+const STORED_AUTH_MESSAGE_IDS: Record<AgentAuthType, string> = {
+  none: "agents.edit.auth.stored.none",
+  basic: "agents.edit.auth.stored.basic",
+  bearer: "agents.edit.auth.stored.bearer",
+  authheaders: "agents.edit.auth.stored.authheaders",
+  oauth: "agents.edit.auth.current", // pragma: allowlist secret
+  query_param: "agents.edit.auth.stored.query_param",
+};
+const REPLACE_AUTH_LABEL_IDS: Record<AgentAuthType, string> = {
+  none: "agents.edit.auth.change",
+  basic: "agents.edit.auth.replace.basic",
+  bearer: "agents.edit.auth.replace.bearer",
+  authheaders: "agents.edit.auth.replace.authheaders",
+  oauth: "agents.edit.auth.change", // pragma: allowlist secret
+  query_param: "agents.edit.auth.replace.query_param",
+};
 
 interface EditAgentFormProps {
   /** The agent to edit, as the list holds it. */
@@ -38,6 +57,9 @@ export function EditAgentForm({ agent, onCancel, onSaved }: EditAgentFormProps) 
   const form = useEditAgentForm({ agent, onSaved });
   // The gateway sends HTTP+JSON agents its own envelope, not the A2A one, so it is not offered
   // as a new choice. An agent already on it keeps it shown and selectable.
+  // The tabs show for a type the form can set. OAuth and a type it does not know have no
+  // tabs until the credential is replaced, because there is no stored type to select.
+  const showTabs = form.changingAuth || (form.canChangeAuth && !form.unknownAuthType);
   const httpJsonUnavailable = form.initialProtocolBinding !== "http_json";
 
   return (
@@ -166,61 +188,80 @@ export function EditAgentForm({ agent, onCancel, onSaved }: EditAgentFormProps) 
               </div>
 
               <section
-                // The credential tabs carry their own "Authentication type" label.
-                aria-labelledby={
-                  form.changingAuth ? "agent-edit-auth-type-label" : "agent-edit-auth"
-                }
+                // The tabs carry their own "Authentication type" label.
+                aria-labelledby={showTabs ? "agent-edit-auth-type-label" : "agent-edit-auth"}
                 className="space-y-3"
               >
-                {!form.changingAuth && (
+                {!showTabs && (
                   <h3 id="agent-edit-auth" className="text-sm font-medium text-foreground">
                     {intl.formatMessage({ id: "mcpServer.advanced.authTypeLabel" })}
                   </h3>
                 )}
-                {form.changingAuth ? (
+                {showTabs ? (
                   <>
                     <AgentAuthFields
                       idPrefix="agent-edit-auth"
                       types={EDITABLE_AUTH_TYPES}
                       type={form.authType}
-                      onTypeChange={form.setAuthType}
+                      // Picking another type while the credential is kept starts replacing it.
+                      onTypeChange={form.changingAuth ? form.setAuthType : form.startReplacing}
                       values={form.auth}
                       onChange={form.patchAuthValues}
+                      showFields={form.changingAuth}
                     />
-                    {form.errors.credentials && (
-                      <p role="alert" className="text-sm text-destructive">
-                        {form.errors.credentials}
-                      </p>
+                    {form.changingAuth ? (
+                      <>
+                        {form.errors.credentials && (
+                          <p role="alert" className="text-sm text-destructive">
+                            {form.errors.credentials}
+                          </p>
+                        )}
+                        <div className="flex justify-end">
+                          <Button type="button" variant="outline" size="sm" onClick={form.keepAuth}>
+                            {intl.formatMessage({ id: "common.button.cancel" })}
+                          </Button>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-3">
+                        <p className="text-sm text-muted-foreground">
+                          {intl.formatMessage({
+                            id: STORED_AUTH_MESSAGE_IDS[form.currentAuthType],
+                          })}
+                        </p>
+                        {form.currentAuthType !== "none" && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => form.startReplacing()}
+                          >
+                            {intl.formatMessage({
+                              id: REPLACE_AUTH_LABEL_IDS[form.currentAuthType],
+                            })}
+                          </Button>
+                        )}
+                      </div>
                     )}
-                    <Button type="button" variant="outline" size="sm" onClick={form.keepAuth}>
-                      {intl.formatMessage({ id: "agents.edit.auth.keep" })}
-                    </Button>
                   </>
                 ) : (
                   <>
                     <p className="text-sm text-muted-foreground">
-                      {form.unknownAuthType
-                        ? intl.formatMessage(
-                            { id: "agents.edit.auth.current" },
-                            { type: form.unknownAuthType },
-                          )
-                        : form.currentAuthType === "none"
-                          ? intl.formatMessage({ id: "agents.edit.auth.noneStored" })
-                          : intl.formatMessage(
-                              { id: "agents.edit.auth.current" },
-                              {
-                                type: intl.formatMessage({
-                                  id: AUTH_TYPE_LABEL_IDS[form.currentAuthType],
-                                }),
-                              },
-                            )}
+                      {intl.formatMessage(
+                        { id: "agents.edit.auth.current" },
+                        {
+                          type: form.unknownAuthType
+                            ? form.unknownAuthType
+                            : intl.formatMessage({ id: AUTH_TYPE_LABEL_IDS[form.currentAuthType] }),
+                        },
+                      )}
                     </p>
                     {form.canChangeAuth && (
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={form.startChangingAuth}
+                        onClick={() => form.startReplacing()}
                       >
                         {intl.formatMessage({ id: "agents.edit.auth.change" })}
                       </Button>

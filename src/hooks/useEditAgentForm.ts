@@ -173,13 +173,16 @@ export function useEditAgentForm({ agent, onSaved }: UseEditAgentFormOptions) {
     },
     [clearError],
   );
-  const startChangingAuth = useCallback(() => {
-    setChangingAuth(true);
-    // Starts from the stored type, so saving with empty fields is blocked and clearing
-    // the credential takes choosing None on purpose.
-    // An unknown type starts on Bearer, which needs a value, so clearing it takes choosing None.
-    setAuthTypeState(unknownAuthType ? "bearer" : currentAuthType);
-  }, [currentAuthType, unknownAuthType]);
+  const startReplacing = useCallback(
+    (type?: AgentAuthType) => {
+      setChangingAuth(true);
+      // Replacing starts from the stored type, so saving with empty fields is blocked and
+      // clearing the credential takes choosing None on purpose. An unknown type starts on
+      // Bearer, which needs a value.
+      setAuthType(type ?? (unknownAuthType ? "bearer" : currentAuthType));
+    },
+    [currentAuthType, unknownAuthType, setAuthType],
+  );
   const keepAuth = useCallback(() => {
     setChangingAuth(false);
     setAuthTypeState(currentAuthType);
@@ -284,7 +287,7 @@ export function useEditAgentForm({ agent, onSaved }: UseEditAgentFormOptions) {
     // OAuth cannot be entered here, and replacing it would drop it, so it is left alone.
     canChangeAuth: currentAuthType !== "oauth", // pragma: allowlist secret
     changingAuth,
-    startChangingAuth,
+    startReplacing,
     keepAuth,
     authType,
     setAuthType,

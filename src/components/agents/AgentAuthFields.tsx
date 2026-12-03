@@ -25,6 +25,8 @@ interface AgentAuthFieldsProps {
   onChange: (patch: Partial<AgentAuthValues>) => void;
   /** Distinguishes the ids when more than one set is on a page. */
   idPrefix?: string;
+  /** Hide the fields and show only the tabs, for a credential that is stored and not shown. */
+  showFields?: boolean;
 }
 
 /** The credential type tabs and the fields of the chosen type. */
@@ -35,6 +37,7 @@ export function AgentAuthFields({
   values,
   onChange,
   idPrefix = "agent-auth",
+  showFields = true,
 }: AgentAuthFieldsProps) {
   const intl = useIntl();
 
@@ -87,7 +90,7 @@ export function AgentAuthFields({
         value={type}
         onChange={onTypeChange}
       />
-      {renderFields()}
+      {showFields && renderFields()}
     </div>
   );
 }
