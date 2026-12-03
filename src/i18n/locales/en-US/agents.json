@@ -253,7 +253,14 @@
   "agents.edit.success": "Saved {name}.",
   "agents.edit.error.save": "The agent could not be saved.",
   "agents.edit.auth.current": "Uses {type}. The stored credential is not shown.",
-  "agents.edit.auth.noneStored": "No credential is stored.",
   "agents.edit.auth.change": "Change credentials",
-  "agents.edit.auth.keep": "Keep the stored credential"
+  "agents.edit.auth.stored.none": "This agent has no authentication.",
+  "agents.edit.auth.stored.basic": "Basic credentials are stored for this agent.",
+  "agents.edit.auth.stored.bearer": "A bearer token is stored for this agent.",
+  "agents.edit.auth.stored.authheaders": "Custom headers are stored for this agent.",
+  "agents.edit.auth.stored.query_param": "A query parameter key is stored for this agent.",
+  "agents.edit.auth.replace.basic": "Replace credentials",
+  "agents.edit.auth.replace.bearer": "Replace token",
+  "agents.edit.auth.replace.authheaders": "Replace headers",
+  "agents.edit.auth.replace.query_param": "Replace key"
 }

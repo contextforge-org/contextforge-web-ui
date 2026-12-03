@@ -253,7 +253,14 @@
   "agents.edit.success": "{name} foi salvo.",
   "agents.edit.error.save": "Não foi possível salvar o agente.",
   "agents.edit.auth.current": "Usa {type}. A credencial armazenada não é exibida.",
-  "agents.edit.auth.noneStored": "Nenhuma credencial armazenada.",
   "agents.edit.auth.change": "Alterar credenciais",
-  "agents.edit.auth.keep": "Manter a credencial armazenada"
+  "agents.edit.auth.stored.none": "Este agente não tem autenticação.",
+  "agents.edit.auth.stored.basic": "Há credenciais básicas armazenadas para este agente.",
+  "agents.edit.auth.stored.bearer": "Há um token de portador armazenado para este agente.",
+  "agents.edit.auth.stored.authheaders": "Há cabeçalhos personalizados armazenados para este agente.",
+  "agents.edit.auth.stored.query_param": "Há uma chave de parâmetro de consulta armazenada para este agente.",
+  "agents.edit.auth.replace.basic": "Substituir credenciais",
+  "agents.edit.auth.replace.bearer": "Substituir token",
+  "agents.edit.auth.replace.authheaders": "Substituir cabeçalhos",
+  "agents.edit.auth.replace.query_param": "Substituir chave"
 }

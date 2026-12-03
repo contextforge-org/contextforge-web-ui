@@ -263,9 +263,7 @@ describe("EditAgentForm", () => {
       const calls = mockUpdate(agent);
       const { user, onSaved } = renderForm(agent);
 
-      expect(
-        screen.getByText("Uses Bearer token. The stored credential is not shown."),
-      ).toBeInTheDocument();
+      expect(screen.getByText("A bearer token is stored for this agent.")).toBeInTheDocument();
       expect(screen.queryByDisplayValue("*****")).not.toBeInTheDocument();
 
       const name = screen.getByPlaceholderText(NAME_PLACEHOLDER);
@@ -283,15 +281,48 @@ describe("EditAgentForm", () => {
       expect(screen.getAllByText("Authentication type")).toHaveLength(1);
       expect(screen.queryByText("Authentication")).not.toBeInTheDocument();
 
-      await user.click(screen.getByRole("button", { name: "Change credentials" }));
+      await user.click(screen.getByRole("button", { name: "Replace token" }));
 
       expect(screen.getAllByText("Authentication type")).toHaveLength(1);
       expect(screen.queryByText("Authentication")).not.toBeInTheDocument();
     });
 
-    it("says no credential is stored for an agent without one", () => {
+    it("says an agent without a credential has no authentication", () => {
       renderForm(makeAgent({ authType: null }));
-      expect(screen.getByText("No credential is stored.")).toBeInTheDocument();
+      expect(screen.getByText("This agent has no authentication.")).toBeInTheDocument();
+    });
+
+    it("shows the credential tabs with the stored type selected, and the stored message", () => {
+      renderForm(makeAgent({ authType: "basic" }));
+
+      expect(screen.getByRole("radio", { name: "Basic", checked: true })).toBeInTheDocument();
+      expect(screen.getByRole("radio", { name: "Bearer token" })).toBeInTheDocument();
+      expect(screen.getByText("Basic credentials are stored for this agent.")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Replace credentials" })).toBeInTheDocument();
+      expect(screen.queryByPlaceholderText("Add username...")).not.toBeInTheDocument();
+    });
+
+    it("starts replacing when another tab is picked, and sends that type", async () => {
+      const agent = makeAgent({ authType: "bearer" });
+      const calls = mockUpdate(agent);
+      const { user, onSaved } = renderForm(agent);
+
+      await user.click(screen.getByRole("radio", { name: "Basic" }));
+      await user.type(
+        screen.getByPlaceholderText("Add username for basic authentication..."),
+        "ada",
+      );
+      await user.type(screen.getByPlaceholderText("Add password..."), "pw");
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+      await waitFor(() => expect(onSaved).toHaveBeenCalled());
+      expect(calls[0].body).toMatchObject({ auth_type: "basic" });
+    });
+
+    it("offers no Replace button for an agent without authentication", () => {
+      renderForm(makeAgent({ authType: null }));
+      expect(screen.getByRole("radio", { name: "None", checked: true })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Replace/ })).not.toBeInTheDocument();
     });
 
     it("replaces the credential with a new one, sent with its auth type", async () => {
@@ -299,7 +330,7 @@ describe("EditAgentForm", () => {
       const calls = mockUpdate(agent);
       const { user, onSaved } = renderForm(agent);
 
-      await user.click(screen.getByRole("button", { name: "Change credentials" }));
+      await user.click(screen.getByRole("button", { name: "Replace token" }));
       await user.click(screen.getByRole("radio", { name: "Bearer token" }));
       await user.type(screen.getByPlaceholderText("Paste bearer token..."), "new-token");
       await user.click(screen.getByRole("button", { name: "Save changes" }));
@@ -313,7 +344,7 @@ describe("EditAgentForm", () => {
       const calls = mockUpdate(agent);
       const { user, onSaved } = renderForm(agent);
 
-      await user.click(screen.getByRole("button", { name: "Change credentials" }));
+      await user.click(screen.getByRole("button", { name: "Replace token" }));
       await user.click(screen.getByRole("radio", { name: "Bearer token" }));
       await user.click(screen.getByRole("button", { name: "Save changes" }));
 
@@ -329,7 +360,6 @@ describe("EditAgentForm", () => {
       const calls = mockUpdate(agent);
       const { user, onSaved } = renderForm(agent);
 
-      await user.click(screen.getByRole("button", { name: "Change credentials" }));
       await user.click(screen.getByRole("radio", { name: "None" }));
       await user.click(screen.getByRole("button", { name: "Save changes" }));
 
@@ -342,7 +372,7 @@ describe("EditAgentForm", () => {
       const calls = mockUpdate(agent);
       const { user, onSaved } = renderForm(agent);
 
-      await user.click(screen.getByRole("button", { name: "Change credentials" }));
+      await user.click(screen.getByRole("button", { name: "Replace token" }));
       expect(
         screen.getByRole("radio", { name: "Bearer token", checked: true }),
       ).toBeInTheDocument();
@@ -360,7 +390,7 @@ describe("EditAgentForm", () => {
       const calls = mockUpdate(agent);
       const { user, onSaved } = renderForm(agent);
 
-      expect(screen.queryByRole("button", { name: "Change credentials" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Replace token" })).not.toBeInTheDocument();
       const name = screen.getByPlaceholderText(NAME_PLACEHOLDER);
       await user.clear(name);
       await user.type(name, "Beta");
@@ -375,10 +405,10 @@ describe("EditAgentForm", () => {
       const calls = mockUpdate(agent);
       const { user, onSaved } = renderForm(agent);
 
-      await user.click(screen.getByRole("button", { name: "Change credentials" }));
+      await user.click(screen.getByRole("button", { name: "Replace token" }));
       await user.click(screen.getByRole("radio", { name: "Bearer token" }));
       await user.type(screen.getByPlaceholderText("Paste bearer token..."), "typed");
-      await user.click(screen.getByRole("button", { name: "Keep the stored credential" }));
+      await user.click(screen.getAllByRole("button", { name: "Cancel" })[0]);
       await user.click(screen.getByRole("button", { name: "Save changes" }));
 
       await waitFor(() => expect(onSaved).toHaveBeenCalledWith(null));
@@ -402,7 +432,7 @@ describe("EditAgentForm", () => {
     it("does not offer OAuth as a replacement", async () => {
       const { user } = renderForm(makeAgent({ authType: "bearer" }));
 
-      await user.click(screen.getByRole("button", { name: "Change credentials" }));
+      await user.click(screen.getByRole("button", { name: "Replace token" }));
 
       expect(screen.queryByRole("radio", { name: "OAuth 2.0" })).not.toBeInTheDocument();
     });
