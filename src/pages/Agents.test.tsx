@@ -702,6 +702,36 @@ describe("Agents", () => {
       expect(screen.queryByPlaceholderText("Add an agent name")).not.toBeInTheDocument();
     });
 
+    it("starts the edit form from a fresh read of the agent, not the older list entry", async () => {
+      server.use(
+        http.get("/api/v1/a2a", () => HttpResponse.json([createMockAgent(1)])),
+        http.get("/api/v1/a2a/:id", () =>
+          HttpResponse.json({ ...createMockAgent(1), name: "Agent 1 (changed elsewhere)" }),
+        ),
+      );
+
+      renderWithProviders(<Agents />);
+      const user = await openMenu("Agent 1");
+      await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+
+      expect(await screen.findByPlaceholderText("Add an agent name")).toHaveValue(
+        "Agent 1 (changed elsewhere)",
+      );
+    });
+
+    it("falls back to the list entry when the fresh read fails", async () => {
+      server.use(
+        http.get("/api/v1/a2a", () => HttpResponse.json([createMockAgent(1)])),
+        http.get("/api/v1/a2a/:id", () => new HttpResponse(null, { status: 500 })),
+      );
+
+      renderWithProviders(<Agents />);
+      const user = await openMenu("Agent 1");
+      await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+
+      expect(await screen.findByPlaceholderText("Add an agent name")).toHaveValue("Agent 1");
+    });
+
     it("returns to the list without saving when the edit is cancelled", async () => {
       server.use(http.get("/api/v1/a2a", () => HttpResponse.json([createMockAgent(1)])));
 

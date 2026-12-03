@@ -104,6 +104,11 @@ export const agentsApi = {
     return api.put(`/v1/a2a/${validateAgentId(id)}`, { skills });
   },
 
+  /** Read one agent as the gateway holds it now. */
+  get: (id: string): Promise<A2AAgentRead> => {
+    return api.get(`/v1/a2a/${validateAgentId(id)}`);
+  },
+
   /**
    * Edit an agent. Send only the fields that changed. A credential field must travel
    * with `auth_type`, or the gateway rejects the request.

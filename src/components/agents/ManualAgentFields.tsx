@@ -81,6 +81,9 @@ function OAuthClientCredentialsFields({ form }: { form: ConnectAgentFormState })
 /** The fields for registering an agent that publishes no Agent Card. */
 export function ManualAgentFields({ form }: { form: ConnectAgentFormState }) {
   const intl = useIntl();
+  // The gateway sends HTTP+JSON agents its own envelope, not the A2A one, so it is not offered
+  // as a new choice. An agent already on it keeps it shown and selectable.
+  const httpJsonUnavailable = form.protocolBinding !== "http_json";
 
   const renderAuth = () => {
     switch (form.manualAuthType) {
@@ -173,12 +176,22 @@ export function ManualAgentFields({ form }: { form: ConnectAgentFormState }) {
               </Label>
             </div>
             <div className="flex items-center gap-2">
-              <RadioGroupItem value="http_json" id="agent-binding-http" />
+              <RadioGroupItem
+                value="http_json"
+                id="agent-binding-http"
+                disabled={httpJsonUnavailable}
+                aria-describedby={httpJsonUnavailable ? "agent-binding-http-note" : undefined}
+              />
               <Label htmlFor="agent-binding-http" className="font-normal">
                 {intl.formatMessage({ id: "agents.connect.manual.binding.http" })}
               </Label>
             </div>
           </RadioGroup>
+          {httpJsonUnavailable && (
+            <p id="agent-binding-http-note" className="max-w-xs text-xs text-muted-foreground">
+              {intl.formatMessage({ id: "agents.connect.manual.binding.httpUnavailable" })}
+            </p>
+          )}
         </fieldset>
 
         <fieldset className="space-y-2">

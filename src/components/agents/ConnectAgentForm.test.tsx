@@ -1160,7 +1160,8 @@ describe("ConnectAgentForm", () => {
       await openManual(user);
 
       expect(screen.getByRole("radio", { name: "JSON-RPC" })).toBeChecked();
-      expect(screen.getByRole("radio", { name: "HTTP+JSON" })).toBeEnabled();
+      expect(screen.getByRole("radio", { name: "HTTP+JSON" })).toBeDisabled();
+      expect(screen.getByText(/HTTP\+JSON is unavailable/)).toBeInTheDocument();
     });
 
     it("sends the JSON-RPC binding unless another is chosen", async () => {
@@ -1173,19 +1174,6 @@ describe("ConnectAgentForm", () => {
 
       await waitFor(() => expect(onCreated).toHaveBeenCalled());
       expect(agentOf(created).protocol_binding).toBe("jsonrpc");
-    });
-
-    it("sends the HTTP+JSON binding when it is chosen", async () => {
-      const created = mockCreate();
-      const user = setup();
-
-      await openManual(user);
-      await fillRequired(user);
-      await user.click(screen.getByRole("radio", { name: "HTTP+JSON" }));
-      await user.click(screen.getByRole("button", { name: "Connect" }));
-
-      await waitFor(() => expect(onCreated).toHaveBeenCalled());
-      expect(agentOf(created).protocol_binding).toBe("http_json");
     });
 
     it("sends the chosen visibility", async () => {

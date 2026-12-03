@@ -658,23 +658,15 @@ test.describe("Agents page", () => {
       expect(createBodies).toHaveLength(1);
     });
 
-    test("sends the HTTP+JSON binding when it is chosen", async ({ page }) => {
+    test("does not offer HTTP+JSON when registering", async ({ page }) => {
       await mockAgentList(page, []);
-      const createBodies = await mockRegisterAgent(page, (route) =>
-        json(route, makeAgent("echo", { name: "Echo agent" }), 201),
-      );
 
       await page.goto(APP.AGENTS);
       await page.getByRole("button", { name: /Connect agent/ }).click();
       await page.getByRole("button", { name: "Enter manually" }).click();
-      await expect(page.getByRole("radio", { name: "JSON-RPC" })).toBeChecked();
-      await fillRequired(page);
-      await page.getByRole("radio", { name: "HTTP+JSON" }).click();
-      await page.getByRole("button", { name: "Connect" }).click();
 
-      await expect(toast(page, /Connected Echo agent/)).toBeVisible();
-      expect(createBodies).toHaveLength(1);
-      expect(createBodies[0]).toMatchObject({ agent: { protocol_binding: "http_json" } });
+      await expect(page.getByRole("radio", { name: "JSON-RPC" })).toBeChecked();
+      await expect(page.getByRole("radio", { name: "HTTP+JSON" })).toBeDisabled();
     });
 
     test("needs a name and a valid endpoint before registering", async ({ page }) => {
@@ -1246,7 +1238,7 @@ test.describe("Agents page", () => {
       });
     });
 
-    test("changes the protocol binding and version", async ({ page }) => {
+    test("changes the protocol version, with HTTP+JSON not on offer", async ({ page }) => {
       const bodies = await mockEditableAgent(
         page,
         makeAgent("alpha", { ...EDITABLE, protocolBinding: "jsonrpc" }),
@@ -1256,12 +1248,12 @@ test.describe("Agents page", () => {
       await expect(page.getByRole("radio", { name: "JSON-RPC" })).toBeChecked();
       await expect(page.getByRole("radio", { name: "A2A 1.0" })).toBeChecked();
 
-      await page.getByRole("radio", { name: "HTTP+JSON" }).click();
+      await expect(page.getByRole("radio", { name: "HTTP+JSON" })).toBeDisabled();
       await page.getByRole("radio", { name: "A2A 0.3" }).click();
       await save(page).click();
 
       await expect(toast(page, /Saved/)).toBeVisible();
-      expect(bodies).toEqual([{ protocol_binding: "http_json", protocol_version: "0.3" }]);
+      expect(bodies).toEqual([{ protocol_version: "0.3" }]);
     });
   });
 
