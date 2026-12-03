@@ -11,9 +11,11 @@ import { ExposeComponentsForm } from "./ExposeComponentsForm";
 export function GatewayExposureStep({
   gatewayId,
   onBack,
+  onCancel,
 }: {
   gatewayId: string;
   onBack: () => void;
+  onCancel?: () => void;
 }) {
   const intl = useIntl();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -56,6 +58,7 @@ export function GatewayExposureStep({
         <ExposeComponentsForm
           gatewayId={gatewayId}
           gatewayName={data.name}
+          onCancel={onCancel}
           onSubmittingChange={setIsCreating}
           visibility={data.visibility ?? "private"}
           teamId={data.teamId ?? undefined}

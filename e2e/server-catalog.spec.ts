@@ -394,9 +394,8 @@ test.describe("Server catalog page", () => {
     ).toHaveCount(0);
     expect(sourceReads).toBe(0);
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-    await expect(
-      page.getByRole("button", { name: "Expose components for Secret Service" }),
-    ).toBeVisible();
+    await page.getByRole("button", { name: "Actions for Secret Service" }).click();
+    await expect(page.getByRole("menuitem", { name: "Expose components" })).toBeVisible();
   });
 
   for (const width of [1440, 390]) {
@@ -496,9 +495,14 @@ test.describe("Server catalog page", () => {
       await expect(page).toHaveURL(/\/app\/gateways$/);
       expect(createCalls).toBe(0);
       await page.goto(APP.SERVER_CATALOG);
-      await page.getByRole("button", { name: "Expose components for Public Notes" }).click();
+      await page.getByRole("button", { name: "Actions for Public Notes" }).click();
+      await page.getByRole("menuitem", { name: "Expose components" }).click();
       await expect(page.getByRole("checkbox", { name: /select search/i })).toBeVisible();
       expect(registerCalls).toBe(1);
+      // Resumed exposure cancels back to its own page; only registration offers Skip.
+      await expect(page.getByRole("button", { name: "Skip", exact: true })).toHaveCount(0);
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Public Notes", exact: true })).toBeVisible();
       // The MCP Servers list offers the same continuation after a full page load.
       await page.goto(APP.SERVERS);
       const resume = page.getByRole("button", { name: "Expose components for Public Notes" });
@@ -509,6 +513,13 @@ test.describe("Server catalog page", () => {
       await expect(resume).toBeFocused();
       expect(associationCalls).toBe(checksBeforeExposure);
       await resume.click();
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(resume).toBeFocused();
+      // Focus returns by script, so the tooltip must not read that as a hover.
+      await expect(page.getByRole("tooltip")).toHaveCount(0);
+      await resume.hover();
+      await expect(page.getByRole("tooltip")).toBeVisible();
+      await resume.click();
       await page.getByRole("checkbox", { name: /select search/i }).check();
       await page.getByRole("button", { name: "Expose components", exact: true }).click();
       await expect(page).toHaveURL(/\/app\/gateways$/);
@@ -516,9 +527,8 @@ test.describe("Server catalog page", () => {
       expect(registerCalls).toBe(1);
       await page.goto(APP.SERVER_CATALOG);
       await expect(page.getByRole("heading", { name: "Public Notes", exact: true })).toBeVisible();
-      await expect(
-        page.getByRole("button", { name: "Expose components for Public Notes" }),
-      ).toHaveCount(0);
+      await page.getByRole("button", { name: "Actions for Public Notes" }).click();
+      await expect(page.getByRole("menuitem", { name: "Expose components" })).toHaveCount(0);
     });
   }
 

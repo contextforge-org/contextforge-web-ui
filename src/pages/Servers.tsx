@@ -620,18 +620,20 @@ export function Servers() {
   });
 
   if (exposureGatewayId && canExpose) {
+    const closeExposure = () => {
+      setExposureGatewayId(null);
+      window.setTimeout(
+        () => document.getElementById(`expose-components-${exposureGatewayId}`)?.focus(),
+        0,
+      );
+    };
     return (
       <div className="p-6">
         <GatewayExposureStep
           key={exposureGatewayId}
           gatewayId={exposureGatewayId}
-          onBack={() => {
-            setExposureGatewayId(null);
-            window.setTimeout(
-              () => document.getElementById(`expose-components-${exposureGatewayId}`)?.focus(),
-              0,
-            );
-          }}
+          onBack={closeExposure}
+          onCancel={closeExposure}
         />
       </div>
     );

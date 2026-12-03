@@ -297,24 +297,19 @@ describe("SourceSelection", () => {
     expect(checkbox).toBeEnabled();
     expect(
       await screen.findByRole("button", {
-        name: "OAuth source status: Authorization status unavailable. Show details",
+        name: "Check status for OAuth source",
       }),
     ).toBeInTheDocument();
 
     await user.click(checkbox);
     expect(checkbox).toBeChecked();
-    await user.click(
-      screen.getByRole("button", {
-        name: "OAuth source status: Authorization status unavailable. Show details",
-      }),
-    );
-    await user.click(await screen.findByRole("button", { name: "Retry status for OAuth source" }));
+    await user.click(screen.getByRole("button", { name: "Check status for OAuth source" }));
 
-    expect(
+    await user.click(
       await screen.findByRole("button", {
         name: "OAuth source status: Authorization required. Show details",
       }),
-    ).toBeInTheDocument();
+    );
     expect(
       await screen.findByText(
         "Authorize from Server catalog or MCP Servers. Your wizard selections will be preserved.",

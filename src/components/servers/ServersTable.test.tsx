@@ -58,6 +58,38 @@ describe("ServersTable", () => {
     expect(onExpose).toHaveBeenCalledWith(server.id);
   });
 
+  it("places the exposure action with the component counts, clear of the status cell", () => {
+    const server = makeServer();
+    const { container } = renderTable(
+      <ServersTable
+        servers={[server]}
+        isLoading={false}
+        unexposedGatewayIds={{ [server.id]: true }}
+        onExpose={vi.fn()}
+      />,
+    );
+    const action = screen.getByRole("button", { name: "Expose components for Test Server" });
+    expect(action.closest("td")).toHaveTextContent("0 components");
+    expect(container.querySelector("[data-server-status]")).not.toContainElement(action);
+  });
+
+  it("describes the exposure action on hover", async () => {
+    const user = userEvent.setup();
+    const server = makeServer();
+    renderTable(
+      <ServersTable
+        servers={[server]}
+        isLoading={false}
+        unexposedGatewayIds={{ [server.id]: true }}
+        onExpose={vi.fn()}
+      />,
+    );
+    await user.hover(screen.getByRole("button", { name: "Expose components for Test Server" }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Expose components to a virtual server.",
+    );
+  });
+
   it.each(["unreachable", "connecting", "inactive"])(
     "allows saved components to be exposed while the source is %s",
     async (state) => {
@@ -176,13 +208,6 @@ describe("ServersTable", () => {
     expect(screen.getByText("7 tools")).toBeInTheDocument();
   });
 
-  it("shows 0 tools when toolCount is absent", () => {
-    renderTable(
-      <ServersTable servers={[makeServer({})]} isLoading={false} onEdit={noop} onDelete={noop} />,
-    );
-    expect(screen.getByText("0 tools")).toBeInTheDocument();
-  });
-
   it("shows resourceCount and promptCount", () => {
     const server = makeServer({
       resourceCount: 3,
@@ -195,12 +220,22 @@ describe("ServersTable", () => {
     expect(screen.getByText("2 prompts")).toBeInTheDocument();
   });
 
-  it("shows 0 resources and 0 prompts when count fields are absent", () => {
+  it("omits the component types a server has none of", () => {
+    const server = makeServer({ toolCount: 0, resourceCount: 2, promptCount: 1 });
+    renderTable(
+      <ServersTable servers={[server]} isLoading={false} onEdit={noop} onDelete={noop} />,
+    );
+    const row = screen.getByRole("row", { name: /Test Server/ });
+    expect(row).toHaveTextContent("2 resources•1 prompt");
+    expect(screen.queryByText("0 tools")).not.toBeInTheDocument();
+  });
+
+  it("shows a single total when every count is zero or absent", () => {
     renderTable(
       <ServersTable servers={[makeServer({})]} isLoading={false} onEdit={noop} onDelete={noop} />,
     );
-    expect(screen.getByText("0 resources")).toBeInTheDocument();
-    expect(screen.getByText("0 prompts")).toBeInTheDocument();
+    expect(screen.getByText("0 components")).toBeInTheDocument();
+    expect(screen.queryByText("0 tools")).not.toBeInTheDocument();
   });
 
   // ── Last seen cell ──────────────────────────────────────────────────────────
@@ -388,7 +423,7 @@ describe("ServersTable", () => {
     expect(screen.getByText("Offline")).toBeInTheDocument();
   });
 
-  it("shows 'Auth' when the caller has no OAuth token", () => {
+  it("shows the authorization status when the caller cannot authorize", () => {
     renderTable(
       <ServersTable
         servers={[makeServer({ enabled: true, reachable: true, authType: "oauth" })]}
@@ -409,6 +444,7 @@ describe("ServersTable", () => {
       />,
     );
     expect(screen.getByText("Auth")).toBeInTheDocument();
+    expect(screen.getByText("Authorization required")).toBeInTheDocument();
   });
 
   it("starts authorization from the status rather than explaining it", async () => {
