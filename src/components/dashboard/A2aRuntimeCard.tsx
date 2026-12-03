@@ -29,8 +29,8 @@ const num = (value: unknown): number | null =>
   typeof value === "number" && !Number.isNaN(value) ? value : null;
 
 const HEADER_MESSAGE_ID: Record<A2aHeaderKind, string> = {
-  healthy: "dashboard.home.a2a.header.healthy",
-  inactive: "dashboard.home.a2a.header.inactive",
+  active: "dashboard.home.a2a.header.active",
+  disabled: "dashboard.home.a2a.header.disabled",
 };
 
 function Shell({ children }: { children: React.ReactNode }) {
