@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import { useIntl } from "react-intl";
 import { useAuth } from "@/auth/useAuth";
 import { agentsApi } from "@/api/agents";
@@ -12,6 +12,8 @@ import {
 import {
   buildAgentUpdate,
   hasChanges,
+  isUnknownAuthType,
+  resolveProtocolBinding,
   toAuthType,
   toProtocolBinding,
   type CredentialChange,
@@ -70,8 +72,22 @@ export function useEditAgentForm({ agent, onSaved }: UseEditAgentFormOptions) {
   const intl = useIntl();
   const { selectedTeamId } = useAuth();
   const { teams } = useTeams();
-  const original = useMemo(() => toEditableAgent(agent), [agent]);
-  const currentAuthType = toAuthType(agent.authType);
+  // Taken once per mount. The agent prop can change while the form is open (an inline tag
+  // save refreshes it), and the untouched inputs would then differ from a moving baseline
+  // and send the old values back.
+  const [snapshot] = useState(() => ({
+    original: toEditableAgent(agent),
+    authType: agent.authType,
+    resolvedBinding: resolveProtocolBinding(
+      toProtocolBinding(agent.protocolBinding),
+      agent.agentType,
+      agent.endpointUrl,
+    ),
+  }));
+  const { original } = snapshot;
+  const currentAuthType = toAuthType(snapshot.authType);
+  // A type the form does not know is shown as stored, never as "none".
+  const unknownAuthType = isUnknownAuthType(snapshot.authType) ? snapshot.authType : null;
 
   const [name, setNameState] = useState(original.name);
   const [description, setDescription] = useState(original.description);
@@ -161,8 +177,9 @@ export function useEditAgentForm({ agent, onSaved }: UseEditAgentFormOptions) {
     setChangingAuth(true);
     // Starts from the stored type, so saving with empty fields is blocked and clearing
     // the credential takes choosing None on purpose.
-    setAuthTypeState(currentAuthType);
-  }, [currentAuthType]);
+    // An unknown type starts on Bearer, which needs a value, so clearing it takes choosing None.
+    setAuthTypeState(unknownAuthType ? "bearer" : currentAuthType);
+  }, [currentAuthType, unknownAuthType]);
   const keepAuth = useCallback(() => {
     setChangingAuth(false);
     setAuthTypeState(currentAuthType);
@@ -250,9 +267,11 @@ export function useEditAgentForm({ agent, onSaved }: UseEditAgentFormOptions) {
     setEndpointUrl,
     protocolVersion,
     setProtocolVersion,
-    protocolBinding,
+    // What the gateway uses when none is stored, so it is shown selected instead of a blank.
+    protocolBinding: protocolBinding ?? snapshot.resolvedBinding,
     setProtocolBinding,
-    hasStoredBinding: original.protocolBinding !== null,
+    // Where it started, so an agent already on one can switch away and back.
+    initialProtocolBinding: original.protocolBinding ?? snapshot.resolvedBinding,
     tags,
     setTags,
     visibility,
@@ -261,6 +280,7 @@ export function useEditAgentForm({ agent, onSaved }: UseEditAgentFormOptions) {
     teamId,
     setTeamId,
     currentAuthType,
+    unknownAuthType,
     // OAuth cannot be entered here, and replacing it would drop it, so it is left alone.
     canChangeAuth: currentAuthType !== "oauth", // pragma: allowlist secret
     changingAuth,

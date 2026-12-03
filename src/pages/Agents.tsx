@@ -218,6 +218,9 @@ export function Agents() {
     () => new URLSearchParams(window.location.search).get("openForm") === "true",
   );
   const [editId, setEditId] = useState<string | null>(null);
+  // What the gateway holds now for the agent being edited. The list can be older than the
+  // details panel, so the form starts from this read, and from the list entry if it fails.
+  const [freshEdit, setFreshEdit] = useState<{ id: string; agent: Agent | null } | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
   const {
@@ -357,20 +360,25 @@ export function Agents() {
   const handleEdit = useCallback((id: string) => {
     // The form replaces the list, so the panel it was opened from goes with it.
     setIsDetailsOpen(false);
+    setFreshEdit(null);
     setEditId(id);
+    agentsApi
+      .get(id)
+      .then((agent) => agent && setFreshEdit({ id, agent }))
+      .catch(() => setFreshEdit({ id, agent: null }));
   }, []);
 
   const handleSaved = useCallback(
-    (updated: A2AAgentRead | null) => {
-      const id = editId;
-      setEditId(null);
-      if (!updated || !id) return;
+    (id: string, updated: A2AAgentRead | null) => {
+      // Only the form this save came from is closed, not one opened since.
+      setEditId((current) => (current === id ? null : current));
+      if (!updated) return;
       // Keep the row's enabled state and tags if they changed while the form was open.
       setAgentsData((prev) => prev?.map((a) => (a?.id === id ? { ...a, ...updated } : a)));
       toast.success(intl.formatMessage({ id: "agents.edit.success" }, { name: updated.name }));
       refetch().catch(() => {});
     },
-    [editId, setAgentsData, intl, refetch],
+    [setAgentsData, intl, refetch],
   );
 
   const handleConnected = useCallback(
@@ -384,7 +392,16 @@ export function Agents() {
     [intl, refetch],
   );
 
-  const editAgent = editId ? (agents.find((a) => a.id === editId) ?? null) : null;
+  const listedEdit = editId ? (agents.find((a) => a.id === editId) ?? null) : null;
+  const editRead = freshEdit?.id === editId ? freshEdit : null;
+  const editAgent = listedEdit && editRead ? (editRead.agent ?? listedEdit) : null;
+  if (listedEdit && !editAgent) {
+    return (
+      <div className="p-6" role="status" aria-busy="true">
+        <span className="sr-only">{intl.formatMessage({ id: "common.loading" })}</span>
+      </div>
+    );
+  }
   if (editAgent) {
     return (
       <div className="p-6">
@@ -393,7 +410,7 @@ export function Agents() {
           key={editAgent.id}
           agent={editAgent}
           onCancel={() => setEditId(null)}
-          onSaved={handleSaved}
+          onSaved={(updated) => handleSaved(editAgent.id as string, updated)}
         />
       </div>
     );

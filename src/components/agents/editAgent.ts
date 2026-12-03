@@ -13,6 +13,21 @@ export function toProtocolBinding(value: string | null | undefined): ProtocolBin
   return value === "jsonrpc" || value === "http_json" ? value : null;
 }
 
+/**
+ * The binding the gateway invokes an agent with. A stored one decides; without one it falls
+ * back to the agent type and a trailing slash, as the gateway's `is_jsonrpc_a2a_agent` does.
+ */
+export function resolveProtocolBinding(
+  stored: ProtocolBinding | null,
+  agentType: string | null | undefined,
+  endpointUrl: string,
+): ProtocolBinding {
+  if (stored) return stored;
+  const jsonrpc =
+    ["generic", "jsonrpc"].includes((agentType ?? "").toLowerCase()) || endpointUrl.endsWith("/");
+  return jsonrpc ? "jsonrpc" : "http_json";
+}
+
 /** What the edit form shows for an agent, taken from what the gateway holds. */
 export interface EditableAgent {
   name: string;
@@ -41,6 +56,11 @@ export function toAuthType(value: string | null | undefined): AgentAuthType {
   return (AGENT_AUTH_TYPES as readonly string[]).includes(value ?? "")
     ? (value as AgentAuthType)
     : "none";
+}
+
+/** A stored auth type the form has no fields for. Replacing it must be a deliberate choice. */
+export function isUnknownAuthType(value: string | null | undefined): value is string {
+  return Boolean(value) && !(AGENT_AUTH_TYPES as readonly string[]).includes(value as string);
 }
 
 function sameList(a: string[], b: string[]): boolean {

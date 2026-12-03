@@ -112,19 +112,23 @@ describe("EditAgentForm", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("shows the protocol binding and sends a new one", async () => {
-    const agent = makeAgent({ protocolBinding: "jsonrpc" });
-    const calls = mockUpdate(agent);
-    const { user, onSaved } = renderForm(agent);
+  it("shows the protocol binding, and does not offer HTTP+JSON as a new choice", () => {
+    renderForm(makeAgent({ protocolBinding: "jsonrpc" }));
 
     expect(screen.getByRole("radio", { name: "JSON-RPC" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "HTTP+JSON" })).toBeDisabled();
+    expect(screen.getByText(/HTTP\+JSON is unavailable/)).toBeInTheDocument();
+  });
+
+  it("lets an agent already on HTTP+JSON switch to JSON-RPC and back", async () => {
+    const agent = makeAgent({ protocolBinding: "http_json" });
+    const { user } = renderForm(agent);
+
     expect(screen.getByRole("radio", { name: "HTTP+JSON" })).toBeEnabled();
-
+    expect(screen.queryByText(/HTTP\+JSON is unavailable/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "JSON-RPC" }));
     await user.click(screen.getByRole("radio", { name: "HTTP+JSON" }));
-    await user.click(screen.getByRole("button", { name: "Save changes" }));
-
-    await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    expect(calls[0].body).toEqual({ protocol_binding: "http_json" });
+    expect(screen.getByRole("radio", { name: "HTTP+JSON" })).toBeChecked();
   });
 
   it("selects an agent's stored HTTP+JSON binding", () => {
@@ -132,20 +136,36 @@ describe("EditAgentForm", () => {
     expect(screen.getByRole("radio", { name: "HTTP+JSON" })).toBeChecked();
   });
 
-  it("leaves the binding alone for an agent that has none set", async () => {
+  it("preselects JSON-RPC for an agent with no binding and a generic type, and leaves it alone", async () => {
     const calls = mockUpdate(makeAgent({ protocolBinding: null }));
     const { user, onSaved } = renderForm(makeAgent({ protocolBinding: null }));
 
-    expect(screen.getByRole("radio", { name: /Automatic/ })).toBeChecked();
-    expect(screen.getByRole("radio", { name: "JSON-RPC" })).not.toBeChecked();
+    expect(screen.getByRole("radio", { name: "JSON-RPC" })).toBeChecked();
+    expect(screen.queryByRole("radio", { name: /Automatic/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(null));
     expect(calls).toHaveLength(0);
   });
 
+  it("preselects what the gateway resolves for an agent with a custom type", () => {
+    renderForm(makeAgent({ protocolBinding: null, agentType: "custom" }));
+    expect(screen.getByRole("radio", { name: "HTTP+JSON" })).toBeChecked();
+  });
+
+  it("treats a trailing slash as JSON-RPC, as the gateway does", () => {
+    renderForm(
+      makeAgent({
+        protocolBinding: null,
+        agentType: "custom",
+        endpointUrl: "https://agent.example.com/a2a/",
+      }),
+    );
+    expect(screen.getByRole("radio", { name: "JSON-RPC" })).toBeChecked();
+  });
+
   it("lets an agent with no binding be set to JSON-RPC on purpose", async () => {
-    const agent = makeAgent({ protocolBinding: null });
+    const agent = makeAgent({ protocolBinding: null, agentType: "custom" });
     const calls = mockUpdate(agent);
     const { user, onSaved } = renderForm(agent);
 
@@ -154,11 +174,6 @@ describe("EditAgentForm", () => {
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(calls[0].body).toEqual({ protocol_binding: "jsonrpc" });
-  });
-
-  it("offers Automatic only when the agent has no binding stored", () => {
-    renderForm(makeAgent({ protocolBinding: "jsonrpc" }));
-    expect(screen.queryByRole("radio", { name: /Automatic/ })).not.toBeInTheDocument();
   });
 
   it("never sends capabilities or skills", async () => {
@@ -390,6 +405,68 @@ describe("EditAgentForm", () => {
       await user.click(screen.getByRole("button", { name: "Change credentials" }));
 
       expect(screen.queryByRole("radio", { name: "OAuth 2.0" })).not.toBeInTheDocument();
+    });
+  });
+  describe("while a save is pending and after the agent changes", () => {
+    it("disables the fields and Back while the request is in flight", async () => {
+      const agent = makeAgent();
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      server.use(
+        http.put("/api/v1/a2a/:id", async ({ request }) => {
+          await gate;
+          return HttpResponse.json({ ...agent, ...((await request.json()) as object) });
+        }),
+      );
+      const { user, onCancel, onSaved } = renderForm(agent);
+
+      await user.type(screen.getByPlaceholderText(NAME_PLACEHOLDER), " 2");
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+      await waitFor(() => expect(screen.getByPlaceholderText(NAME_PLACEHOLDER)).toBeDisabled());
+      await user.click(screen.getByRole("button", { name: "Back" }));
+      expect(onCancel).not.toHaveBeenCalled();
+
+      release();
+      await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    });
+
+    it("sends nothing for untouched inputs when the agent prop changes under it", async () => {
+      const agent = makeAgent({ tags: [{ label: "support" }] });
+      const calls = mockUpdate(agent);
+      const onSaved = vi.fn();
+      const onCancel = vi.fn();
+      const view = renderWithProviders(
+        <EditAgentForm agent={agent} onSaved={onSaved} onCancel={onCancel} />,
+      );
+      view.rerender(
+        <EditAgentForm
+          agent={{ ...agent, tags: [{ label: "support" }, { label: "new" }] }}
+          onSaved={onSaved}
+          onCancel={onCancel}
+        />,
+      );
+
+      await userEvent.setup().click(screen.getByRole("button", { name: "Save changes" }));
+
+      await waitFor(() => expect(onSaved).toHaveBeenCalledWith(null));
+      expect(calls).toHaveLength(0);
+    });
+
+    it("shows an auth type it does not know as stored, and will not clear it by default", async () => {
+      const agent = makeAgent({ authType: "api_key" });
+      const calls = mockUpdate(agent);
+      const { user, onSaved } = renderForm(agent);
+
+      expect(screen.getByText(/Uses api_key/)).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Change credentials" }));
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+      expect(onSaved).not.toHaveBeenCalled();
+      expect(calls).toHaveLength(0);
+      expect(screen.getByRole("alert")).toBeInTheDocument();
     });
   });
 });

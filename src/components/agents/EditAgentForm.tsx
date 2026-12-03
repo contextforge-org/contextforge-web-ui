@@ -23,8 +23,6 @@ import {
  * fields are shared with the connect form; an agent that uses it keeps its settings.
  */
 const EDITABLE_AUTH_TYPES = AGENT_AUTH_TYPES.filter((type) => type !== "oauth");
-/** Stands for "no binding set", which the gateway resolves itself. */
-const AUTOMATIC_BINDING = "automatic";
 
 interface EditAgentFormProps {
   /** The agent to edit, as the list holds it. */
@@ -38,10 +36,17 @@ interface EditAgentFormProps {
 export function EditAgentForm({ agent, onCancel, onSaved }: EditAgentFormProps) {
   const intl = useIntl();
   const form = useEditAgentForm({ agent, onSaved });
+  // The gateway sends HTTP+JSON agents its own envelope, not the A2A one, so it is not offered
+  // as a new choice. An agent already on it keeps it shown and selectable.
+  const httpJsonUnavailable = form.initialProtocolBinding !== "http_json";
 
   return (
     <div className="mx-auto w-full max-w-[728px] pt-10">
-      <BackButton onClick={onCancel} />
+      {/* A save in flight would still close whatever form is open when it lands. */}
+      <BackButton
+        onClick={() => !form.isSubmitting && onCancel()}
+        className={form.isSubmitting ? "pointer-events-none opacity-50" : undefined}
+      />
 
       <Card>
         <CardContent>
@@ -53,183 +58,196 @@ export function EditAgentForm({ agent, onCancel, onSaved }: EditAgentFormProps) 
               void form.submit();
             }}
           >
-            <StepHeader
-              title={intl.formatMessage({ id: "agents.edit.title" }, { name: agent.name })}
-            />
+            {/* The request carries what was typed, so nothing is editable while it is pending. */}
+            <fieldset disabled={form.isSubmitting} className="m-0 min-w-0 space-y-5 border-0 p-0">
+              <StepHeader
+                title={intl.formatMessage({ id: "agents.edit.title" }, { name: agent.name })}
+              />
 
-            <TextField
-              id="agent-edit-name"
-              required
-              label={intl.formatMessage({ id: "agents.connect.manual.name.label" })}
-              placeholder={intl.formatMessage({ id: "agents.connect.manual.name.placeholder" })}
-              value={form.name}
-              onChange={form.setName}
-              error={form.errors.name}
-            />
+              <TextField
+                id="agent-edit-name"
+                required
+                label={intl.formatMessage({ id: "agents.connect.manual.name.label" })}
+                placeholder={intl.formatMessage({ id: "agents.connect.manual.name.placeholder" })}
+                value={form.name}
+                onChange={form.setName}
+                error={form.errors.name}
+              />
 
-            <VisibilityFields
-              idPrefix="agent-edit"
-              visibility={form.visibility}
-              onVisibilityChange={form.setVisibility}
-              teams={form.teams}
-              teamId={form.teamId}
-              onTeamChange={form.setTeamId}
-              teamError={form.errors.teamId}
-            />
+              <VisibilityFields
+                idPrefix="agent-edit"
+                visibility={form.visibility}
+                onVisibilityChange={form.setVisibility}
+                teams={form.teams}
+                teamId={form.teamId}
+                onTeamChange={form.setTeamId}
+                teamError={form.errors.teamId}
+              />
 
-            <TextField
-              id="agent-edit-endpoint"
-              required
-              type="url"
-              label={intl.formatMessage({ id: "agents.connect.manual.endpoint.label" })}
-              info={intl.formatMessage({ id: "agents.connect.manual.endpoint.info" })}
-              placeholder={intl.formatMessage({ id: "agents.connect.manual.endpoint.placeholder" })}
-              value={form.endpointUrl}
-              onChange={form.setEndpointUrl}
-              error={form.errors.endpoint}
-            />
+              <TextField
+                id="agent-edit-endpoint"
+                required
+                type="url"
+                label={intl.formatMessage({ id: "agents.connect.manual.endpoint.label" })}
+                info={intl.formatMessage({ id: "agents.connect.manual.endpoint.info" })}
+                placeholder={intl.formatMessage({
+                  id: "agents.connect.manual.endpoint.placeholder",
+                })}
+                value={form.endpointUrl}
+                onChange={form.setEndpointUrl}
+                error={form.errors.endpoint}
+              />
 
-            <div className="flex flex-wrap gap-x-10 gap-y-4">
-              <fieldset className="space-y-2">
-                <legend className="mb-2.5 text-sm font-medium text-foreground">
-                  {intl.formatMessage({ id: "agents.connect.manual.binding.label" })}
-                  <span className="text-destructive" aria-hidden="true">
-                    *
-                  </span>
-                </legend>
-                <RadioGroup
-                  // With none set the gateway picks one, so that is shown as its own option
-                  // rather than as JSON-RPC, which could then not be chosen on purpose.
-                  value={form.protocolBinding ?? AUTOMATIC_BINDING}
-                  onValueChange={(value) =>
-                    form.setProtocolBinding(
-                      value === AUTOMATIC_BINDING ? null : (value as ProtocolBinding),
-                    )
-                  }
-                  aria-label={intl.formatMessage({ id: "agents.connect.manual.binding.label" })}
-                >
-                  {!form.hasStoredBinding && (
+              <div className="flex flex-wrap gap-x-10 gap-y-4">
+                <fieldset className="space-y-2">
+                  <legend className="mb-2.5 text-sm font-medium text-foreground">
+                    {intl.formatMessage({ id: "agents.connect.manual.binding.label" })}
+                    <span className="text-destructive" aria-hidden="true">
+                      *
+                    </span>
+                  </legend>
+                  <RadioGroup
+                    value={form.protocolBinding}
+                    onValueChange={(value) => form.setProtocolBinding(value as ProtocolBinding)}
+                    aria-label={intl.formatMessage({ id: "agents.connect.manual.binding.label" })}
+                  >
                     <div className="flex items-center gap-2">
-                      <RadioGroupItem value={AUTOMATIC_BINDING} id="agent-edit-binding-automatic" />
-                      <Label htmlFor="agent-edit-binding-automatic" className="font-normal">
-                        {intl.formatMessage({ id: "agents.edit.binding.automatic" })}
+                      <RadioGroupItem value="jsonrpc" id="agent-edit-binding-jsonrpc" />
+                      <Label htmlFor="agent-edit-binding-jsonrpc" className="font-normal">
+                        {intl.formatMessage({ id: "agents.connect.manual.binding.jsonrpc" })}
                       </Label>
                     </div>
-                  )}
-                  <div className="flex items-center gap-2">
-                    <RadioGroupItem value="jsonrpc" id="agent-edit-binding-jsonrpc" />
-                    <Label htmlFor="agent-edit-binding-jsonrpc" className="font-normal">
-                      {intl.formatMessage({ id: "agents.connect.manual.binding.jsonrpc" })}
-                    </Label>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <RadioGroupItem value="http_json" id="agent-edit-binding-http" />
-                    <Label htmlFor="agent-edit-binding-http" className="font-normal">
-                      {intl.formatMessage({ id: "agents.connect.manual.binding.http" })}
-                    </Label>
-                  </div>
-                </RadioGroup>
-              </fieldset>
-
-              <fieldset className="space-y-2">
-                <legend className="mb-2.5 text-sm font-medium text-foreground">
-                  {intl.formatMessage({ id: "agents.connect.manual.version.label" })}
-                </legend>
-                <RadioGroup
-                  value={form.protocolVersion}
-                  onValueChange={(value) => form.setProtocolVersion(value as ProtocolVersion)}
-                  aria-label={intl.formatMessage({ id: "agents.connect.manual.version.label" })}
-                >
-                  {PROTOCOL_VERSIONS.map((version) => (
-                    <div key={version} className="flex items-center gap-2">
-                      <RadioGroupItem value={version} id={`agent-edit-version-${version}`} />
-                      <Label htmlFor={`agent-edit-version-${version}`} className="font-normal">
-                        {intl.formatMessage(
-                          { id: "agents.connect.manual.version.option" },
-                          { version },
-                        )}
+                    <div className="flex items-center gap-2">
+                      <RadioGroupItem
+                        value="http_json"
+                        id="agent-edit-binding-http"
+                        disabled={httpJsonUnavailable}
+                        aria-describedby={
+                          httpJsonUnavailable ? "agent-edit-binding-http-note" : undefined
+                        }
+                      />
+                      <Label htmlFor="agent-edit-binding-http" className="font-normal">
+                        {intl.formatMessage({ id: "agents.connect.manual.binding.http" })}
                       </Label>
                     </div>
-                  ))}
-                </RadioGroup>
-              </fieldset>
-            </div>
-
-            <section
-              // The credential tabs carry their own "Authentication type" label.
-              aria-labelledby={form.changingAuth ? "agent-edit-auth-type-label" : "agent-edit-auth"}
-              className="space-y-3"
-            >
-              {!form.changingAuth && (
-                <h3 id="agent-edit-auth" className="text-sm font-medium text-foreground">
-                  {intl.formatMessage({ id: "mcpServer.advanced.authTypeLabel" })}
-                </h3>
-              )}
-              {form.changingAuth ? (
-                <>
-                  <AgentAuthFields
-                    idPrefix="agent-edit-auth"
-                    types={EDITABLE_AUTH_TYPES}
-                    type={form.authType}
-                    onTypeChange={form.setAuthType}
-                    values={form.auth}
-                    onChange={form.patchAuthValues}
-                  />
-                  {form.errors.credentials && (
-                    <p role="alert" className="text-sm text-destructive">
-                      {form.errors.credentials}
+                  </RadioGroup>
+                  {httpJsonUnavailable && (
+                    <p
+                      id="agent-edit-binding-http-note"
+                      className="max-w-xs text-xs text-muted-foreground"
+                    >
+                      {intl.formatMessage({ id: "agents.connect.manual.binding.httpUnavailable" })}
                     </p>
                   )}
-                  <Button type="button" variant="outline" size="sm" onClick={form.keepAuth}>
-                    {intl.formatMessage({ id: "agents.edit.auth.keep" })}
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <p className="text-sm text-muted-foreground">
-                    {form.currentAuthType === "none"
-                      ? intl.formatMessage({ id: "agents.edit.auth.noneStored" })
-                      : intl.formatMessage(
-                          { id: "agents.edit.auth.current" },
-                          {
-                            type: intl.formatMessage({
-                              id: AUTH_TYPE_LABEL_IDS[form.currentAuthType],
-                            }),
-                          },
-                        )}
-                  </p>
-                  {form.canChangeAuth && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={form.startChangingAuth}
-                    >
-                      {intl.formatMessage({ id: "agents.edit.auth.change" })}
+                </fieldset>
+
+                <fieldset className="space-y-2">
+                  <legend className="mb-2.5 text-sm font-medium text-foreground">
+                    {intl.formatMessage({ id: "agents.connect.manual.version.label" })}
+                  </legend>
+                  <RadioGroup
+                    value={form.protocolVersion}
+                    onValueChange={(value) => form.setProtocolVersion(value as ProtocolVersion)}
+                    aria-label={intl.formatMessage({ id: "agents.connect.manual.version.label" })}
+                  >
+                    {PROTOCOL_VERSIONS.map((version) => (
+                      <div key={version} className="flex items-center gap-2">
+                        <RadioGroupItem value={version} id={`agent-edit-version-${version}`} />
+                        <Label htmlFor={`agent-edit-version-${version}`} className="font-normal">
+                          {intl.formatMessage(
+                            { id: "agents.connect.manual.version.option" },
+                            { version },
+                          )}
+                        </Label>
+                      </div>
+                    ))}
+                  </RadioGroup>
+                </fieldset>
+              </div>
+
+              <section
+                // The credential tabs carry their own "Authentication type" label.
+                aria-labelledby={
+                  form.changingAuth ? "agent-edit-auth-type-label" : "agent-edit-auth"
+                }
+                className="space-y-3"
+              >
+                {!form.changingAuth && (
+                  <h3 id="agent-edit-auth" className="text-sm font-medium text-foreground">
+                    {intl.formatMessage({ id: "mcpServer.advanced.authTypeLabel" })}
+                  </h3>
+                )}
+                {form.changingAuth ? (
+                  <>
+                    <AgentAuthFields
+                      idPrefix="agent-edit-auth"
+                      types={EDITABLE_AUTH_TYPES}
+                      type={form.authType}
+                      onTypeChange={form.setAuthType}
+                      values={form.auth}
+                      onChange={form.patchAuthValues}
+                    />
+                    {form.errors.credentials && (
+                      <p role="alert" className="text-sm text-destructive">
+                        {form.errors.credentials}
+                      </p>
+                    )}
+                    <Button type="button" variant="outline" size="sm" onClick={form.keepAuth}>
+                      {intl.formatMessage({ id: "agents.edit.auth.keep" })}
                     </Button>
-                  )}
-                </>
-              )}
-            </section>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-sm text-muted-foreground">
+                      {form.unknownAuthType
+                        ? intl.formatMessage(
+                            { id: "agents.edit.auth.current" },
+                            { type: form.unknownAuthType },
+                          )
+                        : form.currentAuthType === "none"
+                          ? intl.formatMessage({ id: "agents.edit.auth.noneStored" })
+                          : intl.formatMessage(
+                              { id: "agents.edit.auth.current" },
+                              {
+                                type: intl.formatMessage({
+                                  id: AUTH_TYPE_LABEL_IDS[form.currentAuthType],
+                                }),
+                              },
+                            )}
+                    </p>
+                    {form.canChangeAuth && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={form.startChangingAuth}
+                      >
+                        {intl.formatMessage({ id: "agents.edit.auth.change" })}
+                      </Button>
+                    )}
+                  </>
+                )}
+              </section>
 
-            <TagsAndDescriptionFields
-              idPrefix="agent-edit"
-              tags={form.tags}
-              onTagsChange={form.setTags}
-              description={form.description}
-              onDescriptionChange={form.setDescription}
-            />
+              <TagsAndDescriptionFields
+                idPrefix="agent-edit"
+                tags={form.tags}
+                onTagsChange={form.setTags}
+                description={form.description}
+                onDescriptionChange={form.setDescription}
+              />
 
-            {form.errors.submit && <SubmitError message={form.errors.submit} />}
+              {form.errors.submit && <SubmitError message={form.errors.submit} />}
 
-            <FormActions
-              onCancel={onCancel}
-              onContinue={() => undefined}
-              continueLabel={intl.formatMessage({
-                id: form.isSubmitting ? "agents.edit.saving" : "agents.edit.save",
-              })}
-              isBusy={form.isSubmitting}
-            />
+              <FormActions
+                onCancel={onCancel}
+                onContinue={() => undefined}
+                continueLabel={intl.formatMessage({
+                  id: form.isSubmitting ? "agents.edit.saving" : "agents.edit.save",
+                })}
+                isBusy={form.isSubmitting}
+              />
+            </fieldset>
           </form>
         </CardContent>
       </Card>
