@@ -49,6 +49,8 @@ import {
 import { catalogTestAction } from "@/lib/catalogConnectionValidation";
 import { useOAuthStatuses } from "@/hooks/useOAuthStatuses";
 import { useQuery } from "@/hooks/useQuery";
+import { useGatewayExposureStatus } from "@/hooks/useGatewayExposureStatus";
+import { GatewayExposureStep } from "@/components/gateways/GatewayExposureStep";
 import { useRouter } from "@/router";
 import {
   API_KEY_AUTH_TYPES,
@@ -381,6 +383,16 @@ function catalogOAuthErrorMessage(intl: IntlShape, error: unknown): string {
 export function ServerCatalog() {
   const intl = useIntl();
   const { hasPermission, permissionsLoading } = useAuth();
+  const foregroundFlow = useRef(0);
+  useEffect(
+    () => () => {
+      foregroundFlow.current += 1;
+    },
+    [],
+  );
+  const [exposureGatewayId, setExposureGatewayId] = useState<string | null>(null);
+  const canExpose =
+    !permissionsLoading && hasPermission("servers.create") && hasPermission("gateways.read");
   const [selectedServer, setSelectedServer] = useState<CatalogServer | null>(null);
   const {
     pendingIds: addingServerIds,
@@ -428,6 +440,20 @@ export function ServerCatalog() {
   const notificationToFocusRef = useRef<string | null>(null);
   const shouldRedirectDisconnectCloseFocusRef = useRef(false);
   const { data, error, isLoading, refetch, setData } = useQuery<CatalogListResponse>(CATALOG_PATH);
+  const unexposed = useGatewayExposureStatus(
+    (data?.servers ?? []).flatMap((server) =>
+      server.is_registered && server.gateway_id ? [server.gateway_id] : [],
+    ),
+    canExpose,
+  );
+  const openExposure = useCallback(
+    (gatewayId: string, flow = foregroundFlow.current) => {
+      if (!canExpose || flow !== foregroundFlow.current) return;
+      foregroundFlow.current += 1;
+      setExposureGatewayId(gatewayId);
+    },
+    [canExpose],
+  );
   const canReadOAuthStatuses = !permissionsLoading && hasPermission("gateways.read");
   const canUpdateServer = !permissionsLoading && hasPermission("gateways.update");
   const oauthGatewayIds = useMemo(
@@ -622,22 +648,29 @@ export function ServerCatalog() {
         componentRefreshPromise,
         gatewayRefresh,
       ]);
-      if (componentRefresh.status === "rejected") {
+      const discovered =
+        componentRefresh.status === "fulfilled" && componentRefresh.value?.success === true;
+      if (!discovered) {
         showRegistrationNotification({
           id: `oauth:${server.id}`,
           type: "info",
           message: intl.formatMessage(
-            { id: "mcpServer.catalog.oauth.authorizedToolsPending" },
+            {
+              id: canUpdateServer
+                ? "mcpServer.catalog.oauth.authorizedToolsPending"
+                : "mcpServer.catalog.oauth.discoveryPermission",
+            },
             { name: server.name },
           ),
         });
       }
+      return discovered;
     },
     [canUpdateServer, intl, refreshOAuthStatus, showRegistrationNotification],
   );
 
   useEffect(() => {
-    if (!focusActionsForServerId || oauthServer) return;
+    if (!focusActionsForServerId || oauthServer || exposureGatewayId) return;
 
     const actions =
       document.getElementById(`catalog-server-actions-${focusActionsForServerId}`) ??
@@ -645,7 +678,7 @@ export function ServerCatalog() {
     if (actions instanceof HTMLButtonElement) actions.focus();
     else pageHeadingRef.current?.focus();
     setFocusActionsForServerId(null);
-  }, [data, focusActionsForServerId, oauthServer]);
+  }, [data, focusActionsForServerId, oauthServer, exposureGatewayId]);
 
   // Only the search box filters ahead of the URL, so the grid can react to the
   // debounced value. Category, provider and tag selections are committed to the
@@ -693,6 +726,7 @@ export function ServerCatalog() {
     filters.tags.length;
 
   const handleView = useCallback((server: CatalogServer, trigger: HTMLElement) => {
+    foregroundFlow.current += 1;
     lastViewTriggerRef.current = trigger;
     setSelectedServer(server);
   }, []);
@@ -716,11 +750,19 @@ export function ServerCatalog() {
       }: RegistrationReporting = {},
     ): Promise<RegistrationResult> => {
       if (!beginAdding(server.id)) return { success: false };
+      const flow = foregroundFlow.current;
       dismissRegistrationNotification(`add:${server.id}`);
       clearAddError(server.id);
       const reportAddFailure = (message: string) => {
         if (onAddFailure) onAddFailure(server, message);
         else reportNotification({ id: `add:${server.id}`, type: "error", message });
+      };
+      const completeRegistration = (gatewayId?: string): RegistrationResult => {
+        // OAuth sources advance only after authorization and discovery complete.
+        if (gatewayId && (!OAUTH_AUTH_TYPES.has(server.auth_type) || body?.api_key)) {
+          openExposure(gatewayId, flow);
+        }
+        return { success: true, gatewayId };
       };
       try {
         const result = body
@@ -737,22 +779,23 @@ export function ServerCatalog() {
           setCatalogServerRegistration(current, server.id, true, result.server_id),
         );
         void refreshCatalogSilently();
-        return { success: true, gatewayId: result.server_id };
+        return completeRegistration(result.server_id);
       } catch (registrationError) {
         if (registrationError instanceof ApiError && registrationError.status === 409) {
-          // Terminal outcome, not a retryable error: always surface on the grid (matching the
-          // "connected" card state refreshCatalogSilently produces) and report success so the
-          // dialog closes instead of sitting open behind its own notification.
-          showRegistrationNotification({
-            id: `add:${server.id}`,
-            type: "success",
-            message: intl.formatMessage(
-              { id: "mcpServer.catalog.alreadyConnected" },
-              { name: server.name },
-            ),
-          });
+          // Conflicts do not save credentials or create a source. Resume separately
+          // from the connected card, and keep rejected settings visible in the form.
+          if (body) {
+            reportNotification({
+              id: `add:${server.id}`,
+              type: "error",
+              message: intl.formatMessage(
+                { id: "mcpServer.catalog.settingsNotSaved" },
+                { name: server.name },
+              ),
+            });
+          }
           await refreshCatalogSilently();
-          return { success: true };
+          return { success: false };
         }
 
         if (registrationError instanceof ApiError && registrationError.status === 404) {
@@ -780,6 +823,7 @@ export function ServerCatalog() {
     },
     [
       beginAdding,
+      openExposure,
       clearAddError,
       dismissRegistrationNotification,
       endAdding,
@@ -792,6 +836,7 @@ export function ServerCatalog() {
 
   const handleAdd = useCallback(
     (server: CatalogServer) => {
+      foregroundFlow.current += 1;
       if (API_KEY_AUTH_TYPES.has(server.auth_type)) {
         setApiKeyDialogNotification(undefined);
         setApiKeyServer(server);
@@ -828,6 +873,7 @@ export function ServerCatalog() {
   const handleOAuthSubmit = useCallback(
     async (body: CatalogServerRegisterBody) => {
       if (!oauthServer) return false;
+      const flow = foregroundFlow.current;
       setOAuthFormNotification(undefined);
 
       // A mixed-auth entry registered with an API key is a bearer gateway: there is
@@ -835,8 +881,7 @@ export function ServerCatalog() {
       // for OAuth') and just register, like the API key dialog does.
       if (body.api_key) {
         // An earlier OAuth attempt already registered this entry. Registering it again
-        // would hit the gateway's duplicate check (a 409 that registerServer reports as
-        // success), closing the form without ever storing the key.
+        // would hit the gateway's duplicate check without ever storing the key.
         if (pendingOAuthGatewayId) {
           setOAuthFormNotification({
             id: `oauth:${oauthServer.id}`,
@@ -874,7 +919,7 @@ export function ServerCatalog() {
         const registration = await registerServer(oauthServer, body, {
           reportNotification: (notification) => setOAuthFormNotification(notification),
         });
-        if (!registration.success) {
+        if (!registration.success || flow !== foregroundFlow.current) {
           authWindow.close();
           return false;
         }
@@ -891,14 +936,18 @@ export function ServerCatalog() {
       try {
         resetValidation(gatewayId);
         await serversApi.triggerOAuthAuthorization(gatewayId, authWindow);
+        if (flow !== foregroundFlow.current) return false;
         if (canUpdateServer) await serversApi.toggleEnabled(gatewayId, true);
-        await refreshGatewayData(gatewayId, oauthServer);
+        const discovered = await refreshGatewayData(gatewayId, oauthServer);
+        if (flow !== foregroundFlow.current) return false;
         setData((current) => setCatalogServerOAuthPending(current, oauthServer.id, false));
         void refreshCatalogSilently();
         setPendingOAuthGatewayId(null);
+        if (discovered) openExposure(gatewayId, flow);
         return true;
       } catch (error) {
         authWindow.close();
+        if (flow !== foregroundFlow.current) return false;
         // Closing the popup is a deliberate user action, not a failure:
         // stay quiet so the form stays open for a retry (mirroring the MCP
         // Servers page, which discards the cancellation silently).
@@ -918,6 +967,7 @@ export function ServerCatalog() {
       canUpdateServer,
       oauthServer,
       pendingOAuthGatewayId,
+      openExposure,
       resetValidation,
       refreshGatewayData,
       refreshCatalogSilently,
@@ -1063,6 +1113,7 @@ export function ServerCatalog() {
         return;
       }
 
+      foregroundFlow.current += 1;
       setDisconnectServer(server);
       setImpactPreview(null);
       setImpactPreviewStatus("idle");
@@ -1315,11 +1366,28 @@ export function ServerCatalog() {
 
   const closeOAuthForm = useCallback(() => {
     if (!oauthServer) return;
+    foregroundFlow.current += 1;
     setFocusActionsForServerId(oauthServer.id);
     setOAuthServer(null);
     setOAuthFormNotification(undefined);
     setPendingOAuthGatewayId(null);
   }, [oauthServer]);
+
+  if (exposureGatewayId && canExpose) {
+    return (
+      <CatalogPageLayout headingRef={pageHeadingRef}>
+        <GatewayExposureStep
+          key={exposureGatewayId}
+          gatewayId={exposureGatewayId}
+          onBack={() => {
+            foregroundFlow.current += 1;
+            setExposureGatewayId(null);
+            pageHeadingRef.current?.focus();
+          }}
+        />
+      </CatalogPageLayout>
+    );
+  }
 
   if (oauthServer) {
     return (
@@ -1434,6 +1502,14 @@ export function ServerCatalog() {
         emptyStateMessageId={emptyStateMessageId}
         onView={handleView}
         onAdd={handleAdd}
+        unexposedGatewayIds={unexposed}
+        onExpose={
+          canExpose
+            ? (server) => {
+                if (server.gateway_id) openExposure(server.gateway_id);
+              }
+            : undefined
+        }
         addingServerIds={addingServerIds}
         onTest={handleTest}
         getTestAction={getTestAction}
@@ -1542,6 +1618,7 @@ export function ServerCatalog() {
           server={apiKeyServer}
           onOpenChange={(open) => {
             if (!open) {
+              foregroundFlow.current += 1;
               setApiKeyServer(null);
               setApiKeyDialogNotification(undefined);
             }

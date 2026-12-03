@@ -5,6 +5,7 @@ import { useIntl } from "react-intl";
 import { STATUS_ICON, STATUS_TONE_CLASS } from "@/lib/status";
 import { isRetryableOAuthStatus, type OAuthStatusEntry } from "@/api/oauth";
 
+import { ExposeComponentsAction } from "@/components/gateways/ExposeComponentsAction";
 import { EmptyStatePlaceholder } from "@/components/dashboard/EmptyStatePlaceholder";
 import { CatalogLogo } from "@/components/server-catalog/CatalogLogo";
 import { Button } from "@/components/ui/button";
@@ -118,6 +119,7 @@ function CatalogCard({
   server,
   onView,
   onAdd,
+  onExpose,
   onTest,
   getTestAction,
   renderOAuthValidation,
@@ -135,6 +137,7 @@ function CatalogCard({
   server: CatalogServer;
   onView: (trigger: HTMLElement) => void;
   onAdd: () => void;
+  onExpose?: () => void;
   onTest: () => void;
   getTestAction: (server: CatalogServer) => CatalogTestAction;
   renderOAuthValidation?: (server: CatalogServer) => ReactNode;
@@ -393,6 +396,15 @@ function CatalogCard({
                 </StatusIndicator>
               )}
             </div>
+            {server.is_registered && oauthUsable && onExpose && (
+              <div className="mt-3">
+                <ExposeComponentsAction
+                  name={server.name}
+                  onClick={onExpose}
+                  disabled={isAdding || isDisconnecting}
+                />
+              </div>
+            )}
             {renderOAuthValidation?.(server)}
           </CardContent>
         </article>
@@ -480,6 +492,8 @@ export function CatalogServerDetailsDialog({
 }
 
 export function CatalogResults({
+  unexposedGatewayIds = {},
+  onExpose,
   servers,
   emptyStateMessageId,
   onView,
@@ -498,6 +512,8 @@ export function CatalogResults({
   onAddErrorRead,
   onRetryOAuthStatus = () => undefined,
 }: {
+  unexposedGatewayIds?: Readonly<Record<string, boolean>>;
+  onExpose?: (server: CatalogServer) => void;
   servers: CatalogServer[];
   emptyStateMessageId: string;
   onView: (server: CatalogServer, trigger: HTMLElement) => void;
@@ -535,6 +551,11 @@ export function CatalogResults({
               server={server}
               onView={(trigger) => onView(server, trigger)}
               onAdd={() => onAdd(server)}
+              onExpose={
+                server.gateway_id && unexposedGatewayIds[server.gateway_id] && onExpose
+                  ? () => onExpose(server)
+                  : undefined
+              }
               onTest={() => onTest(server)}
               getTestAction={getTestAction}
               renderOAuthValidation={renderOAuthValidation}
