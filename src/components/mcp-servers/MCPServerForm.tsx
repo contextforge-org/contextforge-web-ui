@@ -176,8 +176,6 @@ export function MCPServerForm({ isOpen, onToggle, serverId, onSuccess }: MCPServ
         gatewayName={createdGateway.name}
         visibility={visibility}
         teamId={teamId}
-        oauthNotification={oauthNotification}
-        clearOAuthNotification={clearOAuthNotification}
         fetchToolsNotification={fetchToolsNotification}
         clearFetchToolsNotification={clearFetchToolsNotification}
       />

@@ -12,7 +12,7 @@
  * pending/success/error states. This stubs the popup's very first navigation
  * (the oauth/authorize route) with the exact HTML shape mcpgateway's own
  * _popup_notification_script produces, so the assertion is: does the whole
- * chain from clicking "Connect server" to the success notification actually
+ * chain from clicking "Connect server" to exposing discovered components actually
  * work, not just each piece in isolation (already covered by
  * src/api/servers.test.ts and server/test/oauth-*.test.ts).
  */
@@ -102,6 +102,18 @@ test.describe("OAuth authorization-code popup flow", () => {
       });
     });
 
+    for (const kind of ["tools", "resources", "prompts"] as const) {
+      await page.route(`**/api/${kind}?*`, async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([
+            { id: `${kind}-1`, name: `discovered_${kind}`, displayName: `Discovered ${kind}` },
+          ]),
+        });
+      });
+    }
+
     await page.goto(APP.SERVERS);
 
     await page.getByRole("button", { name: /Connect/i }).click();
@@ -166,8 +178,13 @@ test.describe("OAuth authorization-code popup flow", () => {
       )
       .catch(() => undefined);
 
-    await expect(page.getByText(/OAuth authorization successful/i)).toBeVisible();
-    await expect(page.getByText(/Fetched 3 tools\./i)).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Expose MCP tools, resources, and prompts" }),
+    ).toBeVisible();
+    await expect(page.getByText("Tools, resources, and prompts refreshed.")).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "Select Discovered tools" })).toBeVisible();
+    await expect(page.getByText(/OAuth authorization successful/i)).toHaveCount(0);
+    await expect(page.getByText("Fetched 3 tools.")).toHaveCount(0);
   });
 
   test("shows an error notification when the popup posts an error result", async ({

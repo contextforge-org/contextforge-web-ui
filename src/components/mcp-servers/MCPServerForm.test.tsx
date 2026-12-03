@@ -1,6 +1,6 @@
 import { TeamsProvider } from "@/hooks/TeamsProvider";
 import { describe, it, expect, vi, beforeEach, beforeAll, afterAll, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
@@ -8,6 +8,7 @@ import { MCPServerForm } from "./MCPServerForm";
 import { RouterProvider } from "@/router";
 import { I18nProvider } from "@/i18n";
 import { AuthProvider } from "@/auth/AuthContext";
+import { serversApi } from "@/api/servers";
 import { QUICK_ADD_CATALOG_IDS } from "@/config/quickAddServers";
 
 let mockHookActive = false;
@@ -957,6 +958,61 @@ describe("MCPServerForm", () => {
       return user;
     }
 
+    it("mounts the expose step with fresh components only after OAuth discovery finishes", async () => {
+      let completeDiscovery!: (value: { success: boolean; message: string }) => void;
+      const authorize = vi
+        .spyOn(serversApi, "triggerOAuthAuthorization")
+        .mockResolvedValue({ type: "oauth_callback", status: "success" });
+      const activate = vi
+        .spyOn(serversApi, "toggleEnabled")
+        .mockResolvedValue({ status: "ok", message: "" });
+      const discover = vi.spyOn(serversApi, "fetchToolsAfterOAuth").mockReturnValue(
+        new Promise((resolve) => {
+          completeDiscovery = resolve;
+        }),
+      );
+      const requests = { tools: 0, resources: 0, prompts: 0 };
+      server.use(
+        ...(["tools", "resources", "prompts"] as const).map((kind) =>
+          http.get(`/api/${kind}`, () => {
+            requests[kind]++;
+            return HttpResponse.json([{ id: `${kind}-id`, name: `Discovered ${kind}` }]);
+          }),
+        ),
+      );
+      try {
+        await selectOAuthAuthorizationCode();
+        const submit = screen.getByRole("button", { name: /Connect server/i });
+        await waitFor(() => expect(submit).toBeEnabled());
+        fireEvent.submit(submit.closest("form")!);
+        await waitFor(() => expect(discover).toHaveBeenCalledWith("test-gateway-123"));
+        expect(
+          screen.queryByText("Expose MCP tools, resources, and prompts"),
+        ).not.toBeInTheDocument();
+        expect(requests).toEqual({ tools: 0, resources: 0, prompts: 0 });
+        await act(async () => {
+          completeDiscovery({ success: true, message: "Untranslated backend success" });
+        });
+        expect(
+          await screen.findByRole("checkbox", { name: "Select Discovered tools" }),
+        ).toBeInTheDocument();
+        expect(
+          await screen.findByText("Tools, resources, and prompts refreshed."),
+        ).toBeInTheDocument();
+        await waitFor(() => {
+          expect(requests.tools).toBeGreaterThan(0);
+          expect(requests.resources).toBeGreaterThan(0);
+          expect(requests.prompts).toBeGreaterThan(0);
+        });
+        expect(screen.queryByText(/OAuth authorization successful/)).not.toBeInTheDocument();
+        expect(screen.queryByText("Untranslated backend success")).not.toBeInTheDocument();
+      } finally {
+        authorize.mockRestore();
+        activate.mockRestore();
+        discover.mockRestore();
+      }
+    });
+
     it("disables submit while the default redirect URI is still loading", async () => {
       server.use(
         http.get("/oauth/callback-url", async () => {
@@ -1144,17 +1200,17 @@ describe("MCPServerForm", () => {
         expect(submitButton).toBeInTheDocument();
       });
 
-      it("renders success OAuth notification and handles dismiss", async () => {
+      it("renders OAuth error notification and handles dismiss", async () => {
         const clearSpy = vi.fn();
         mockHookActive = true;
         mockHookReturnValue = {
-          oauthNotification: { type: "success", message: "OAuth authenticated!" },
+          oauthNotification: { type: "error", message: "OAuth failed!" },
           clearOAuthNotification: clearSpy,
         };
 
         try {
           renderWithRouter(<MCPServerForm {...defaultProps} />);
-          expect(screen.getByText("OAuth authenticated!")).toBeInTheDocument();
+          expect(screen.getByText("OAuth failed!")).toBeInTheDocument();
 
           const dismissButton = screen.getByRole("button", { name: /Dismiss OAuth notification/i });
           await userEvent.click(dismissButton);

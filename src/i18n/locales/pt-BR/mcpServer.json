@@ -459,5 +459,8 @@
   "mcpServer.oauthValidation.error.unauthenticated": "Sua sessão expirou. Entre novamente.",
   "mcpServer.oauthValidation.genericTest": "Executar teste de conexão personalizado",
   "mcpServer.oauthValidation.providerError": "{guidance} Mensagem do provedor: {description}",
-  "mcpServer.oauthValidation.actionLabel": "{action} {name}"
+  "mcpServer.oauthValidation.actionLabel": "{action} {name}",
+  "mcpServer.form.discovery.success": "Ferramentas, recursos e prompts atualizados.",
+  "mcpServer.form.discovery.failure": "Não foi possível buscar ferramentas, recursos e prompts do servidor MCP.",
+  "mcpServer.form.discovery.failureReason": "Não foi possível buscar ferramentas, recursos e prompts do servidor MCP. Mensagem do servidor: {reason}"
 }
