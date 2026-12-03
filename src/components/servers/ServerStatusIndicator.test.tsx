@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 
-import { renderWithProviders, screen, within } from "@/test/test-utils";
+import { renderWithProviders, screen, waitFor, within } from "@/test/test-utils";
 import type { OAuthTokenStatus } from "@/api/oauth";
 import { ServerStatusIndicator } from "./ServerStatusIndicator";
 
@@ -127,7 +127,7 @@ describe("ServerStatusIndicator", () => {
       <ServerStatusIndicator server={server} oauthStatus={readyOAuthStatus("missing")} />,
     );
 
-    await user.click(screen.getByRole("button", { name: /status: Authorize/i }));
+    await user.click(screen.getByRole("button", { name: /status: Authorization required/i }));
 
     expect(await screen.findByText(/You have not authorized this server/)).toBeInTheDocument();
   });
@@ -145,6 +145,30 @@ describe("ServerStatusIndicator", () => {
 
     await user.click(screen.getByRole("button", { name: "Check status for github-notify" }));
     expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it("hands focus to the status the check resolved to", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderWithProviders(
+      <ServerStatusIndicator
+        server={server}
+        oauthStatus={{ state: "unavailable", retryable: true }}
+        onRetry={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Check status for github-notify" }));
+    rerender(
+      <ServerStatusIndicator
+        server={server}
+        oauthStatus={readyOAuthStatus("valid")}
+        onRetry={vi.fn()}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /status: Active/i })).toHaveFocus(),
+    );
   });
 
   it("keeps the check in its own control while it runs", async () => {
@@ -207,7 +231,7 @@ describe("ServerStatusIndicator", () => {
       <ServerStatusIndicator server={server} oauthStatus={readyOAuthStatus("expired")} compact />,
     );
 
-    expect(screen.getByText("Reauthorize")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByText("Auth")).toHaveAttribute("aria-hidden", "true");
     expect(
       screen.getByRole("button", {
         name: "github-notify status: Authorization expired. Show details",

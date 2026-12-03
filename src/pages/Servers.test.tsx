@@ -2139,7 +2139,7 @@ describe("Servers", () => {
       const details = await screen.findByRole("region", { name: /Test Server 0/i });
       await user.click(await screen.findByRole("tab", { name: "Components" }));
       await user.click(
-        await within(details).findByRole("button", { name: "Authorize Test Server 0" }),
+        await within(details).findByRole("button", { name: "Reauthorize Test Server 0" }),
       );
       await user.click(
         within(await screen.findByRole("dialog")).getByRole("button", { name: "Dismiss" }),

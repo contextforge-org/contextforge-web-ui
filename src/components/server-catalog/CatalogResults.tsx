@@ -45,6 +45,8 @@ interface OAuthCardState {
   actionLabelId?: string;
   actionAriaLabelId?: string;
   severity: StatusSeverity;
+  /** Set where no usable authorization exists. */
+  authRequired?: boolean;
   canAuthorize: boolean;
   canRetry: boolean;
 }
@@ -111,6 +113,7 @@ function getOAuthCardState(server: CatalogServer, entry?: OAuthStatusEntry): OAu
       actionLabelId: "mcpServer.catalog.oauth.reauthorize",
       actionAriaLabelId: "mcpServer.catalog.oauth.reauthorizeFor",
       severity: "error" as const,
+      authRequired: true,
       canAuthorize: true,
       canRetry: false,
     };
@@ -118,9 +121,10 @@ function getOAuthCardState(server: CatalogServer, entry?: OAuthStatusEntry): OAu
     return {
       messageId: "mcpServer.catalog.oauth.needsAuthorization",
       actionKind: "authorize" as const,
-      actionLabelId: "mcpServer.catalog.oauth.needsAuthorization",
+      actionLabelId: "mcpServer.catalog.oauth.authorize",
       actionAriaLabelId: "mcpServer.catalog.oauth.authorizeFor",
       severity: "info" as const,
+      authRequired: true,
       canAuthorize: true,
       canRetry: false,
     };
@@ -188,6 +192,7 @@ function CatalogCard({
   const pendingDetailsTriggerRef = useRef<HTMLButtonElement | null>(null);
   const shouldTransferAddFocusRef = useRef(false);
   const shouldRestoreErrorFocusRef = useRef(false);
+  const shouldRestoreActionFocusRef = useRef(false);
   const oauthEntry = server.gateway_id ? oauthStatuses?.[server.gateway_id] : undefined;
   const oauthState = getOAuthCardState(server, oauthEntry);
   const oauthUsable = isOAuthCardUsable(server, oauthEntry);
@@ -226,6 +231,7 @@ function CatalogCard({
           run: () => undefined,
         }
       : null);
+  const hasCardAction = Boolean(cardAction);
 
   useEffect(() => {
     if (server.is_registered && shouldTransferAddFocusRef.current) {
@@ -238,6 +244,21 @@ function CatalogCard({
       shouldTransferAddFocusRef.current = false;
     }
   }, [isAdding, server.is_registered]);
+
+  // Resolving the action unmounts the button it was started from.
+  useEffect(() => {
+    if (hasCardAction || !shouldRestoreActionFocusRef.current) return;
+    shouldRestoreActionFocusRef.current = false;
+
+    const timeoutId = window.setTimeout(() => {
+      const trigger = actionsTriggerRef.current;
+      if (!trigger) return;
+      const { activeElement, body } = trigger.ownerDocument;
+      if (activeElement === null || activeElement === body) trigger.focus();
+    }, 0);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [hasCardAction]);
 
   // Retiring the error unmounts the trigger the popover returns focus to.
   useEffect(() => {
@@ -261,8 +282,7 @@ function CatalogCard({
           <CardContent className="flex flex-1 flex-col px-5 py-5">
             <div className="flex items-start justify-between gap-3">
               <CatalogLogo server={server} />
-              {cardAction?.kind === "authorize" ||
-              (!server.is_registered && requiresAuthentication) ? (
+              {oauthState.authRequired || (!server.is_registered && requiresAuthentication) ? (
                 <span className="inline-flex items-center gap-2 rounded-sm bg-muted p-1 text-[10px] font-medium leading-[14px] text-muted-foreground">
                   <KeyRound className="size-3" aria-hidden="true" />
                   {intl.formatMessage({ id: "mcpServer.catalog.authRequired" })}
@@ -307,7 +327,10 @@ function CatalogCard({
                         { id: cardAction.ariaLabelId },
                         { name: server.name },
                       )}
-                      onClick={cardAction.run}
+                      onClick={() => {
+                        shouldRestoreActionFocusRef.current = true;
+                        cardAction.run();
+                      }}
                     >
                       <span className="grid justify-items-center">
                         <span className="col-start-1 row-start-1">

@@ -308,6 +308,49 @@ describe("CatalogResults", () => {
 
     expect(screen.getByRole("button", { name: /^Reauthorize / })).toBeInTheDocument();
     expect(screen.getByText("Connected")).toBeInTheDocument();
+    // A near-expiry token still authorizes the caller, so the card keeps saying so.
+    expect(screen.getAllByRole("img", { name: "Authenticated" })).toHaveLength(2);
+    expect(screen.queryByText("Auth required")).not.toBeInTheDocument();
+  });
+
+  it("marks a card with no usable token as needing authorization", () => {
+    const server: CatalogServer = {
+      ...availableServer,
+      id: "github-expired",
+      name: "GitHub expired",
+      auth_type: "OAuth2.1",
+      is_registered: true,
+      gateway_id: "gateway-expired",
+    };
+
+    renderWithProviders(
+      <CatalogResults
+        servers={[server]}
+        emptyStateMessageId="mcpServer.catalog.empty"
+        onView={vi.fn()}
+        onAdd={vi.fn()}
+        addingServerIds={new Set()}
+        onTest={vi.fn()}
+        onAuthorize={vi.fn()}
+        onDisconnect={vi.fn()}
+        getTestAction={() => ({ kind: "generic", availability: "hidden" })}
+        canDisconnect={false}
+        oauthStatuses={{
+          "gateway-expired": {
+            state: "ready",
+            tokenStatus: "expired",
+            status: {
+              oauth_enabled: true,
+              grant_type: "authorization_code",
+              user_token_status: { status: "expired", authorized: true },
+            },
+          },
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Auth required")).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "Authenticated" })).not.toBeInTheDocument();
   });
 
   it("does not infer authorization from the catalog configuration flag", () => {

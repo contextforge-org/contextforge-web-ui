@@ -982,11 +982,15 @@ export function ServerCatalog() {
   const handleAuthorize = useCallback(
     async (server: CatalogServer) => {
       if (!server.gateway_id || !beginAdding(server.id)) return;
+      const entry = oauthStatuses[server.gateway_id];
       dismissRegistrationNotification(`oauth:${server.id}`);
       try {
         resetValidation(server.gateway_id);
+        // Registration leaves an OAuth source disabled until it holds a token.
+        const isFirstAuthorization = entry?.state === "ready" && entry.tokenStatus === "missing";
         await serversApi.triggerOAuthAuthorization(server.gateway_id);
-        if (canUpdateServer) await serversApi.toggleEnabled(server.gateway_id, true);
+        if (canUpdateServer && isFirstAuthorization)
+          await serversApi.toggleEnabled(server.gateway_id, true);
         await refreshGatewayData(server.gateway_id, server);
         setData((current) => setCatalogServerOAuthPending(current, server.id, false));
         void refreshCatalogSilently();
@@ -1012,6 +1016,7 @@ export function ServerCatalog() {
       dismissRegistrationNotification,
       endAdding,
       intl,
+      oauthStatuses,
       refreshGatewayData,
       refreshCatalogSilently,
       setData,

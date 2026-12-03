@@ -307,7 +307,7 @@ describe("SourceSelection", () => {
 
     await user.click(
       await screen.findByRole("button", {
-        name: "OAuth source status: Authorize. Show details",
+        name: "OAuth source status: Authorization required. Show details",
       }),
     );
     expect(

@@ -16,15 +16,18 @@ export function ExposeComponentsButton({
 }) {
   const intl = useIntl();
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const hoveredRef = useRef(false);
   const [open, setOpen] = useState(false);
   return (
     <Tooltip
       open={open}
       onOpenChange={(next) => {
         const trigger = triggerRef.current;
-        const focusedWithoutKeyboard =
-          trigger === document.activeElement && !trigger?.matches(":focus-visible");
-        if (next && focusedWithoutKeyboard) return;
+        const openedByFocus =
+          !hoveredRef.current &&
+          trigger === document.activeElement &&
+          !trigger?.matches(":focus-visible");
+        if (next && openedByFocus) return;
         setOpen(next);
       }}
     >
@@ -38,6 +41,9 @@ export function ExposeComponentsButton({
           // Absorbs the 24px control into a 16px line so the row keeps its height.
           className="-my-1 text-muted-foreground"
           aria-label={intl.formatMessage({ id: "mcpServer.exposure.actionFor" }, { name })}
+          // Radix opens on pointermove.
+          onPointerMove={() => (hoveredRef.current = true)}
+          onPointerLeave={() => (hoveredRef.current = false)}
           onClick={onClick}
         >
           <Settings className="size-3.5" aria-hidden="true" />

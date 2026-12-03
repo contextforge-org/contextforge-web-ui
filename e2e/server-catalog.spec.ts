@@ -517,6 +517,8 @@ test.describe("Server catalog page", () => {
       await expect(resume).toBeFocused();
       // Focus returns by script, so the tooltip must not read that as a hover.
       await expect(page.getByRole("tooltip")).toHaveCount(0);
+      await resume.hover();
+      await expect(page.getByRole("tooltip")).toBeVisible();
       await resume.click();
       await page.getByRole("checkbox", { name: /select search/i }).check();
       await page.getByRole("button", { name: "Expose components", exact: true }).click();

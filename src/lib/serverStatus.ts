@@ -40,6 +40,8 @@ interface AvailabilityPresentation {
   iconClassName: string;
   labelId: string;
   shortLabelId: string;
+  actionLabelId?: string;
+  actionAriaLabelId?: string;
   detailId: string;
   /** Shown where the server contributes nothing, which `detailId` does not fit. */
   emptyId: string;
@@ -58,7 +60,9 @@ const PRESENTATION: Record<ServerAvailability, AvailabilityPresentation> = {
     Icon: KeyRound,
     iconClassName: STATUS_TONE_CLASS.info,
     labelId: "mcpServer.status.authRequired",
-    shortLabelId: "mcpServer.status.auth.authorize",
+    shortLabelId: "mcpServer.status.auth.short",
+    actionLabelId: "mcpServer.status.auth.authorize",
+    actionAriaLabelId: "mcpServer.status.authorizeTrigger",
     detailId: "mcpServer.status.detail.authRequired",
     emptyId: "mcpServer.status.empty.authRequired",
   },
@@ -66,7 +70,9 @@ const PRESENTATION: Record<ServerAvailability, AvailabilityPresentation> = {
     Icon: STATUS_ICON.error,
     iconClassName: "text-destructive",
     labelId: "mcpServer.status.authExpired",
-    shortLabelId: "mcpServer.status.auth.reauthorize",
+    shortLabelId: "mcpServer.status.auth.short",
+    actionLabelId: "mcpServer.status.auth.reauthorize",
+    actionAriaLabelId: "mcpServer.status.reauthorizeTrigger",
     detailId: "mcpServer.status.detail.authExpired",
     emptyId: "mcpServer.status.empty.authExpired",
   },
@@ -74,7 +80,9 @@ const PRESENTATION: Record<ServerAvailability, AvailabilityPresentation> = {
     Icon: STATUS_ICON.warning,
     iconClassName: "text-warning",
     labelId: "mcpServer.status.authExpiring",
-    shortLabelId: "mcpServer.status.auth.reauthorize",
+    shortLabelId: "mcpServer.status.auth.short",
+    actionLabelId: "mcpServer.status.auth.reauthorize",
+    actionAriaLabelId: "mcpServer.status.reauthorizeTrigger",
     detailId: "mcpServer.status.detail.authExpiring",
     // Authorization still holds, so an empty list is not an authorization problem.
     emptyId: "gateways.details.noComponentsFound",

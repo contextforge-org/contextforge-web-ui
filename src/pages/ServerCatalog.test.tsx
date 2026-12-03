@@ -10,7 +10,7 @@ import {
   testCatalogServer,
 } from "@/api/catalog";
 import { api, ApiError } from "@/api/client";
-import { getOAuthStatuses } from "@/api/oauth";
+import { getOAuthStatuses, type OAuthTokenStatus } from "@/api/oauth";
 import {
   OAuthAuthorizationError,
   OAuthCancelledError,
@@ -1003,6 +1003,44 @@ describe("ServerCatalog", () => {
     expect(screen.queryByText(/OAuth authorization was cancelled/)).not.toBeInTheDocument();
     expect(mockToggleEnabled).not.toHaveBeenCalled();
     expect(mockGetOAuthStatuses).toHaveBeenCalledTimes(1);
+  });
+
+  it("renews a near-expiry token without enabling the source, and returns focus", async () => {
+    const user = userEvent.setup();
+    const registeredOAuthServer = {
+      ...oauthServer,
+      is_registered: true,
+      gateway_id: "gateway-github",
+    };
+    mockUseQuery.mockReturnValue(
+      queryResult({
+        data: { ...response, servers: [registeredOAuthServer], total: 1 },
+      }),
+    );
+    const statusesWith = (status: OAuthTokenStatus) => ({
+      statuses: {
+        "gateway-github": {
+          oauth_enabled: true,
+          grant_type: "authorization_code",
+          user_token_status: { status, authorized: true },
+        },
+      },
+      failures: {},
+    });
+    mockGetOAuthStatuses
+      .mockResolvedValueOnce(statusesWith("near_expiry"))
+      .mockResolvedValue(statusesWith("valid"));
+    renderWithRouter(<ServerCatalog />);
+
+    await user.click(await screen.findByRole("button", { name: "Reauthorize GitHub" }));
+
+    await waitFor(() =>
+      expect(mockTriggerOAuthAuthorization).toHaveBeenCalledWith("gateway-github"),
+    );
+    expect(mockToggleEnabled).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Actions for GitHub" })).toHaveFocus(),
+    );
   });
 
   it("refreshes caller OAuth status without gateway mutations when update is forbidden", async () => {
