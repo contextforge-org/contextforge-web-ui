@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { OAuthAuthorizationError } from "@/api/servers";
+import { OAuthAuthorizationError, OAuthTimeoutError } from "@/api/servers";
 import type { MCPServer } from "@/types/server";
 import type { OAuthStatusEntry } from "@/api/oauth";
 import { createIntl, createIntlCache } from "react-intl";
@@ -113,6 +113,17 @@ describe("OAuth authorization error details", () => {
       );
     },
   );
+
+  it.each([
+    ["en-US", en],
+    ["es-ES", es],
+    ["pt-BR", pt],
+  ] as const)("uses authorization-specific timeout guidance in %s", (locale, messages) => {
+    const localized = createIntl({ locale, messages }, createIntlCache());
+    expect(oauthAuthorizationErrorMessage(localized, new OAuthTimeoutError())).toBe(
+      messages["mcpServer.oauth.timeout"],
+    );
+  });
 
   it("omits empty and duplicate descriptions", () => {
     const guidance = oauthErrorMessage(intl, "access_denied");

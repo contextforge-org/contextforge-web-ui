@@ -407,6 +407,7 @@
   "mcpServer.testConnection.virtualServer.failureCopy.default": "Check the credentials being sent and that the virtual server is enabled.",
   "mcpServer.oauth.failureTitle": "OAuth authorization failed for {name}",
   "mcpServer.oauth.tryAgain": "Try again",
+  "mcpServer.oauth.timeout": "Authorization timed out. Try again to open a new authorization window.",
   "mcpServer.oauth.dismiss": "Dismiss",
   "mcpServer.components.refresh": "Refresh components",
   "mcpServer.components.refreshing": "Refreshing components…",

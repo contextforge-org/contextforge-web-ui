@@ -1,6 +1,12 @@
 import { waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { OAuthAuthorizationError, serversApi } from "./servers";
+import {
+  OAUTH_AUTHORIZATION_TIMEOUT_MS,
+  OAuthAuthorizationError,
+  OAuthCancelledError,
+  OAuthTimeoutError,
+  serversApi,
+} from "./servers";
 import { setCsrfToken } from "./client";
 import type { GatewayTestRequest, GatewayHandshakeRequest } from "@/generated/types";
 
@@ -218,6 +224,179 @@ describe("serversApi", () => {
   });
 
   describe("triggerOAuthAuthorization", () => {
+    describe("attempt lifetime", () => {
+      beforeEach(() => {
+        vi.useFakeTimers();
+        mockFetch.mockImplementation((url: string) =>
+          Promise.resolve(
+            url.includes("authorize-nonce")
+              ? nonceResponse()
+              : new Response(
+                  JSON.stringify({
+                    "server-123": {
+                      oauth_enabled: true,
+                      user_token_status: { status: "missing", authorized: false },
+                    },
+                  }),
+                  { status: 200 },
+                ),
+          ),
+        );
+      });
+
+      afterEach(() => vi.useRealTimers());
+
+      function callback(popup: Window) {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            source: popup,
+            data: { type: "oauth_callback", status: "success" },
+          }),
+        );
+      }
+
+      it("times out a silent open popup and releases all attempt resources", async () => {
+        const popup = mockAuthPopup();
+        const removeListener = vi.spyOn(window, "removeEventListener");
+        const closeChannel = vi.fn();
+        vi.stubGlobal(
+          "BroadcastChannel",
+          class {
+            onmessage = null;
+            close = closeChannel;
+          },
+        );
+        const promise = serversApi.triggerOAuthAuthorization("server-123", popup);
+        const result = expect(promise).rejects.toBeInstanceOf(OAuthTimeoutError);
+        await vi.advanceTimersByTimeAsync(OAUTH_AUTHORIZATION_TIMEOUT_MS - 1);
+        expect(popup.close).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        await result;
+        expect(popup.close).toHaveBeenCalledOnce();
+        expect(closeChannel).toHaveBeenCalledOnce();
+        expect(removeListener).toHaveBeenCalledWith("message", expect.any(Function));
+        expect(mockFetch.mock.calls[0][1].signal.aborted).toBe(true);
+        expect(vi.getTimerCount()).toBe(0);
+      });
+
+      it("times out a stalled nonce and ignores its late response during a retry", async () => {
+        let respond!: (response: Response) => void;
+        mockFetch.mockImplementationOnce(
+          () =>
+            new Promise<Response>((resolve) => {
+              respond = resolve;
+            }),
+        );
+        const first = mockAuthPopup();
+        const promise = serversApi.triggerOAuthAuthorization("server-123", first);
+        const failure = expect(promise).rejects.toBeInstanceOf(OAuthTimeoutError);
+        await vi.advanceTimersByTimeAsync(OAUTH_AUTHORIZATION_TIMEOUT_MS);
+        await failure;
+
+        const second = mockAuthPopup();
+        const retry = serversApi.triggerOAuthAuthorization("server-123", second);
+        const onSuccess = vi.fn();
+        void retry.then(onSuccess);
+        respond(nonceResponse("expired-nonce"));
+        callback(first);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(first.location.href).toBe("");
+        expect(second.location.href).toContain("nonce=test-nonce");
+        expect(onSuccess).not.toHaveBeenCalled();
+        callback(second);
+        await expect(retry).resolves.toMatchObject({ status: "success" });
+        expect(vi.getTimerCount()).toBe(0);
+      });
+
+      it("rejects an already-aborted attempt without opening a popup", async () => {
+        const open = vi.spyOn(window, "open");
+        const controller = new AbortController();
+        controller.abort();
+        await expect(
+          serversApi.triggerOAuthAuthorization("server-123", undefined, controller.signal),
+        ).rejects.toBeInstanceOf(OAuthCancelledError);
+        expect(open).not.toHaveBeenCalled();
+        expect(mockFetch).not.toHaveBeenCalled();
+      });
+
+      it("aborts a pending nonce and cannot navigate the popup afterward", async () => {
+        let respond!: (response: Response) => void;
+        mockFetch.mockImplementationOnce(
+          () =>
+            new Promise<Response>((resolve) => {
+              respond = resolve;
+            }),
+        );
+        const popup = mockAuthPopup();
+        const controller = new AbortController();
+        const promise = serversApi.triggerOAuthAuthorization(
+          "server-123",
+          popup,
+          controller.signal,
+        );
+        const failure = expect(promise).rejects.toBeInstanceOf(OAuthCancelledError);
+        controller.abort();
+        await failure;
+        respond(nonceResponse());
+        await vi.advanceTimersByTimeAsync(0);
+        expect(popup.location.href).toBe("");
+        expect(popup.close).toHaveBeenCalledOnce();
+        expect(mockFetch.mock.calls[0][1].signal.aborted).toBe(true);
+        expect(vi.getTimerCount()).toBe(0);
+      });
+
+      it("cancels the closed-popup fallback and its scheduled status checks", async () => {
+        const popup = mockAuthPopup();
+        const controller = new AbortController();
+        const promise = serversApi.triggerOAuthAuthorization(
+          "server-123",
+          popup,
+          controller.signal,
+        );
+        const failure = expect(promise).rejects.toBeInstanceOf(OAuthCancelledError);
+        await vi.advanceTimersByTimeAsync(0);
+        (popup as { closed: boolean }).closed = true;
+        await vi.advanceTimersByTimeAsync(1000);
+        controller.abort();
+        await failure;
+        const requestCount = mockFetch.mock.calls.length;
+        await vi.advanceTimersByTimeAsync(OAUTH_AUTHORIZATION_TIMEOUT_MS);
+        expect(mockFetch).toHaveBeenCalledTimes(requestCount);
+        expect(vi.getTimerCount()).toBe(0);
+      });
+
+      it("clears the deadline after success", async () => {
+        const popup = mockAuthPopup();
+        const promise = serversApi.triggerOAuthAuthorization("server-123", popup);
+        await vi.advanceTimersByTimeAsync(0);
+        callback(popup);
+        await expect(promise).resolves.toMatchObject({ status: "success" });
+        await vi.advanceTimersByTimeAsync(OAUTH_AUTHORIZATION_TIMEOUT_MS);
+        expect(popup.close).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+      });
+
+      it("keeps different servers' deadlines and popup results independent", async () => {
+        const first = mockAuthPopup();
+        const firstPromise = serversApi.triggerOAuthAuthorization("server-123", first);
+        const failure = expect(firstPromise).rejects.toBeInstanceOf(OAuthTimeoutError);
+        await vi.advanceTimersByTimeAsync(60_000);
+        const second = mockAuthPopup();
+        const secondPromise = serversApi.triggerOAuthAuthorization("other-server", second);
+        const onSuccess = vi.fn();
+        void secondPromise.then(onSuccess);
+        await vi.advanceTimersByTimeAsync(OAUTH_AUTHORIZATION_TIMEOUT_MS - 60_000);
+        await failure;
+        callback(first);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(second.close).not.toHaveBeenCalled();
+        expect(onSuccess).not.toHaveBeenCalled();
+        callback(second);
+        await expect(secondPromise).resolves.toMatchObject({ status: "success" });
+        expect(vi.getTimerCount()).toBe(0);
+      });
+    });
+
     it("rejects before requesting a nonce when supplied popup is already closed", async () => {
       const mockAuthWindow = mockAuthPopup();
       (mockAuthWindow as { closed: boolean }).closed = true;
@@ -246,9 +425,9 @@ describe("serversApi", () => {
       // Don't await — just trigger the call. window.open() must happen
       // synchronously within this call (a user-gesture requirement popup
       // blockers enforce), before the async nonce fetch below resolves.
-      serversApi.triggerOAuthAuthorization("server-abc");
+      const promise = serversApi.triggerOAuthAuthorization("server-abc");
 
-      expect(window.open).toHaveBeenCalledWith("", "oauth_authorization", expect.any(String));
+      expect(window.open).toHaveBeenCalledWith("", "_blank", expect.any(String));
       expect(mockFetch).toHaveBeenCalledWith(
         expect.stringContaining("/oauth/authorize-nonce"),
         expect.objectContaining({ method: "POST" }),
@@ -259,6 +438,13 @@ describe("serversApi", () => {
           "/oauth/authorize/server-abc?popup=true&nonce=minted-nonce",
         );
       });
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: mockAuthWindow,
+          data: { type: "oauth_callback", status: "success" },
+        }),
+      );
+      await expect(promise).resolves.toMatchObject({ status: "success" });
     });
 
     it("closes the popup and rejects when minting the nonce fails", async () => {
