@@ -10,7 +10,7 @@ import {
   testCatalogServer,
 } from "@/api/catalog";
 import { api, ApiError } from "@/api/client";
-import { getOAuthStatuses } from "@/api/oauth";
+import { getOAuthStatuses, type OAuthTokenStatus } from "@/api/oauth";
 import {
   OAuthAuthorizationError,
   OAuthCancelledError,
@@ -19,12 +19,30 @@ import {
 } from "@/api/servers";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { CatalogListResponse, CatalogServer } from "@/generated/types";
+import { useGatewayExposureStatus } from "@/hooks/useGatewayExposureStatus";
 import { useQuery } from "@/hooks/useQuery";
 import { I18nProvider } from "@/i18n";
 import { RouterProvider } from "@/router";
 import type { Team } from "@/types/team";
 import { ServerCatalog } from "./ServerCatalog";
 
+vi.mock("@/components/gateways/GatewayExposureStep", () => ({
+  GatewayExposureStep: ({
+    gatewayId,
+    onBack,
+    onCancel,
+  }: {
+    gatewayId: string;
+    onBack: () => void;
+    onCancel?: () => void;
+  }) => (
+    <section aria-label="Expose components" data-gateway-id={gatewayId}>
+      <button onClick={onBack}>Back to catalog</button>
+      {onCancel && <button onClick={onCancel}>Cancel</button>}
+    </section>
+  ),
+}));
+vi.mock("@/hooks/useGatewayExposureStatus", () => ({ useGatewayExposureStatus: vi.fn() }));
 vi.mock("@/hooks/useQuery", () => ({
   useQuery: vi.fn(),
 }));
@@ -165,6 +183,11 @@ function getFilterSection(name: string): HTMLElement {
   return screen.getByRole("group", { name });
 }
 
+async function exposeFromCardMenu(user: UserEvent, name: string) {
+  await user.click(screen.getByRole("button", { name: `Actions for ${name}` }));
+  await user.click(screen.getByRole("menuitem", { name: "Expose components" }));
+}
+
 async function openFilters(user: UserEvent) {
   await user.click(screen.getByRole("button", { name: /^Filters(, \d+ active)?$/ }));
 }
@@ -206,6 +229,7 @@ describe("ServerCatalog", () => {
             : response,
       }),
     );
+    vi.mocked(useGatewayExposureStatus).mockReturnValue({});
     mockRegisterCatalogServer.mockReset();
     mockRegisterCatalogServer.mockResolvedValue({
       success: true,
@@ -235,6 +259,205 @@ describe("ServerCatalog", () => {
     mockToggleEnabled.mockResolvedValue({ status: "success", message: "Activated" });
     mockFetchToolsAfterOAuth.mockResolvedValue({ success: true, message: "Tools fetched" });
   });
+
+  it("keeps the exposure action in the card menu, clear of the card itself", async () => {
+    vi.mocked(useGatewayExposureStatus).mockReturnValue({ "gateway-globalping": true });
+    const user = userEvent.setup();
+    renderWithRouter(<ServerCatalog />);
+    expect(screen.queryByText("Expose components")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Actions for Globalping" }));
+    expect(screen.getByRole("menuitem", { name: "Expose components" })).toBeVisible();
+  });
+
+  it("cancels a resumed exposure back to the catalog", async () => {
+    vi.mocked(useGatewayExposureStatus).mockReturnValue({ "gateway-globalping": true });
+    const user = userEvent.setup();
+    renderWithRouter(<ServerCatalog />);
+    await exposeFromCardMenu(user, "Globalping");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("region", { name: "Expose components" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Actions for Globalping" })).toBeVisible();
+  });
+
+  it("offers no cancel when exposure continues out of registration", async () => {
+    const user = userEvent.setup();
+    renderWithRouter(<ServerCatalog />);
+    await user.click(screen.getByRole("button", { name: "Add Public Notes" }));
+    expect(await screen.findByRole("region", { name: "Expose components" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+  });
+
+  it("resumes exposure for a connected catalog entry without registering it again", async () => {
+    vi.mocked(useGatewayExposureStatus).mockReturnValue({ "gateway-globalping": true });
+    const user = userEvent.setup();
+    renderWithRouter(<ServerCatalog />);
+    await exposeFromCardMenu(user, "Globalping");
+    expect(screen.getByRole("region", { name: "Expose components" })).toHaveAttribute(
+      "data-gateway-id",
+      "gateway-globalping",
+    );
+    expect(mockRegisterCatalogServer).not.toHaveBeenCalled();
+  });
+
+  it.each(["servers.create", "gateways.read"])(
+    "does not offer exposure without %s",
+    async (permission) => {
+      authState.hasPermission.mockImplementation((value) => value !== permission);
+      vi.mocked(useGatewayExposureStatus).mockReturnValue({ "gateway-globalping": true });
+      const user = userEvent.setup();
+      renderWithRouter(<ServerCatalog />);
+      await user.click(screen.getByRole("button", { name: "Actions for Globalping" }));
+      expect(screen.queryByRole("menuitem", { name: "Expose components" })).not.toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      await user.click(screen.getByRole("button", { name: "Add Public Notes" }));
+      await waitFor(() => expect(mockRegisterCatalogServer).toHaveBeenCalledOnce());
+      expect(screen.queryByRole("region", { name: "Expose components" })).not.toBeInTheDocument();
+    },
+  );
+
+  it("does not automatically expose an existing gateway after a registration conflict", async () => {
+    const user = userEvent.setup();
+    const refreshedCatalog = {
+      ...response,
+      servers: [{ ...openAvailable, is_registered: true, gateway_id: "existing-gateway" }],
+    };
+    const refetch = vi.fn().mockResolvedValue(refreshedCatalog);
+    mockUseQuery.mockReturnValue(queryResult({ refetch }));
+    mockRegisterCatalogServer.mockRejectedValue(new ApiError(409, {}, "HTTP 409"));
+    renderWithRouter(<ServerCatalog />);
+    await user.click(screen.getByRole("button", { name: "Add Public Notes" }));
+    await waitFor(() => expect(refetch).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("region", { name: "Expose components" })).not.toBeInTheDocument();
+    expect(mockRegisterCatalogServer).toHaveBeenCalledOnce();
+  });
+
+  it.each(["credentials", "exposure"])(
+    "does not let a late registration replace newer %s",
+    async (destination) => {
+      const user = userEvent.setup();
+      const registration = deferred<Awaited<ReturnType<typeof registerCatalogServer>>>();
+      mockRegisterCatalogServer.mockReturnValue(registration.promise);
+      vi.mocked(useGatewayExposureStatus).mockReturnValue({ "gateway-globalping": true });
+      renderWithRouter(<ServerCatalog />);
+      await user.click(screen.getByRole("button", { name: "Add Public Notes" }));
+      if (destination === "credentials") {
+        await user.click(screen.getByRole("button", { name: "Add Secret Service" }));
+        await user.type(screen.getByLabelText(/^API key/), "unsaved-key");
+      } else {
+        await exposeFromCardMenu(user, "Globalping");
+      }
+      await act(async () =>
+        registration.resolve({ success: true, server_id: "late-source", message: "Registered" }),
+      );
+      if (destination === "credentials") {
+        expect(screen.getByRole("dialog", { name: "Add Secret Service" })).toBeVisible();
+        expect(screen.getByLabelText(/^API key/)).toHaveValue("unsaved-key");
+        expect(screen.queryByRole("region", { name: "Expose components" })).not.toBeInTheDocument();
+      } else {
+        expect(screen.getByRole("region", { name: "Expose components" })).toHaveAttribute(
+          "data-gateway-id",
+          "gateway-globalping",
+        );
+      }
+    },
+  );
+
+  it("only lets the latest Open registration open exposure", async () => {
+    const user = userEvent.setup();
+    const first = deferred<Awaited<ReturnType<typeof registerCatalogServer>>>();
+    const second = deferred<Awaited<ReturnType<typeof registerCatalogServer>>>();
+    mockUseQuery.mockReturnValue(
+      queryResult({
+        data: {
+          ...response,
+          servers: [openAvailable, { ...openAvailable, id: "second", name: "Second" }],
+        },
+      }),
+    );
+    mockRegisterCatalogServer
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    renderWithRouter(<ServerCatalog />);
+    await user.click(screen.getByRole("button", { name: "Add Public Notes" }));
+    await user.click(screen.getByRole("button", { name: "Add Second" }));
+    await act(async () =>
+      second.resolve({ success: true, server_id: "second-gateway", message: "Registered" }),
+    );
+    const exposure = screen.getByRole("region", { name: "Expose components" });
+    await act(async () =>
+      first.resolve({ success: true, server_id: "first-gateway", message: "Registered" }),
+    );
+    expect(screen.getByRole("region", { name: "Expose components" })).toBe(exposure);
+    expect(exposure).toHaveAttribute("data-gateway-id", "second-gateway");
+  });
+
+  it.each(["rejected", "unsuccessful", "no-permission"])(
+    "keeps discovery guidance visible after %s OAuth discovery",
+    async (outcome) => {
+      const user = userEvent.setup();
+      if (outcome === "rejected")
+        mockFetchToolsAfterOAuth.mockRejectedValue(new Error("Discovery failed"));
+      if (outcome === "unsuccessful")
+        mockFetchToolsAfterOAuth.mockResolvedValue({ success: false, message: "Discovery failed" });
+      if (outcome === "no-permission")
+        authState.hasPermission.mockImplementation(
+          (permission) => permission !== "gateways.update",
+        );
+      renderWithRouter(<ServerCatalog />);
+      await user.click(screen.getByRole("button", { name: "Add GitHub" }));
+      const form = await screen.findByRole("form", { name: "Add GitHub" });
+      await user.type(within(form).getByLabelText(/Issuer URL/i), "https://github.com");
+      await user.type(within(form).getByLabelText(/^Scopes/i), "repo");
+      await user.click(within(form).getByRole("button", { name: "Save" }));
+      expect(
+        await screen.findByText(
+          outcome === "no-permission"
+            ? /you do not have permission to discover/
+            : /tools could not be fetched/,
+        ),
+      ).toBeVisible();
+      expect(screen.queryByRole("region", { name: "Expose components" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("form", { name: "Add GitHub" })).not.toBeInTheDocument();
+      expect(mockTriggerOAuthAuthorization).toHaveBeenCalledOnce();
+      if (outcome === "no-permission") expect(mockFetchToolsAfterOAuth).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["OAuth", "API key"])(
+    "does not authorize or expose rejected mixed-auth %s settings",
+    async (method) => {
+      const user = userEvent.setup();
+      const mixed = { ...oauthServer, auth_type: "OAuth2.1 & API Key" };
+      mockUseQuery.mockImplementation((path) =>
+        queryResult({
+          data:
+            path === "/oauth/callback-url"
+              ? { redirectUri: "http://localhost:3000/oauth/callback" }
+              : { ...response, servers: [mixed] },
+        }),
+      );
+      mockRegisterCatalogServer.mockRejectedValue(new ApiError(409, {}, "HTTP 409"));
+      renderWithRouter(<ServerCatalog />);
+      await user.click(screen.getByRole("button", { name: "Add GitHub" }));
+      const form = await screen.findByRole("form", { name: "Add GitHub" });
+      if (method === "API key") {
+        await user.click(within(form).getByRole("radio", { name: "API key" }));
+        await user.type(within(form).getByPlaceholderText("Enter API key"), "rejected-key");
+      } else {
+        await user.type(within(form).getByLabelText(/Issuer URL/i), "https://github.com");
+        await user.type(within(form).getByLabelText(/^Scopes/i), "repo");
+      }
+      await user.click(within(form).getByRole("button", { name: "Save" }));
+      expect(await within(form).findByRole("alert")).toHaveTextContent(
+        "Your submitted settings were not saved",
+      );
+      expect(form).toBeVisible();
+      expect(mockTriggerOAuthAuthorization).not.toHaveBeenCalled();
+      expect(mockToggleEnabled).not.toHaveBeenCalled();
+      expect(mockFetchToolsAfterOAuth).not.toHaveBeenCalled();
+      expect(screen.queryByRole("region", { name: "Expose components" })).not.toBeInTheDocument();
+    },
+  );
 
   it.each([
     ["oauth", true],
@@ -580,12 +803,17 @@ describe("ServerCatalog", () => {
       ),
     );
     expect(mockFetchToolsAfterOAuth).toHaveBeenCalledWith("registered-server");
+    expect(screen.queryByRole("region", { name: "Expose components" })).not.toBeInTheDocument();
 
     await act(async () => {
       statusRefresh.resolve({ statuses: {}, failures: {} });
       componentRefresh.resolve({ success: true, message: "Tools fetched" });
       await Promise.resolve();
     });
+    expect(await screen.findByRole("region", { name: "Expose components" })).toHaveAttribute(
+      "data-gateway-id",
+      "registered-server",
+    );
   });
 
   it("registers a mixed-auth entry with an API key without opening the OAuth popup", async () => {
@@ -728,9 +956,7 @@ describe("ServerCatalog", () => {
     mockFetchToolsAfterOAuth.mockRejectedValue(new Error("component refresh failed"));
     renderWithRouter(<ServerCatalog />);
 
-    expect(await screen.findByText("Needs authorization")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Actions for GitHub" }));
-    await user.click(screen.getByRole("menuitem", { name: "Authorize" }));
+    await user.click(await screen.findByRole("button", { name: "Authorize GitHub" }));
 
     expect(
       await screen.findByText(
@@ -766,9 +992,7 @@ describe("ServerCatalog", () => {
     mockTriggerOAuthAuthorization.mockRejectedValue(new OAuthCancelledError());
     renderWithRouter(<ServerCatalog />);
 
-    expect(await screen.findByText("Needs authorization")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Actions for GitHub" }));
-    await user.click(screen.getByRole("menuitem", { name: "Authorize" }));
+    await user.click(await screen.findByRole("button", { name: "Authorize GitHub" }));
 
     await waitFor(() =>
       expect(mockTriggerOAuthAuthorization).toHaveBeenCalledWith("gateway-github"),
@@ -779,6 +1003,44 @@ describe("ServerCatalog", () => {
     expect(screen.queryByText(/OAuth authorization was cancelled/)).not.toBeInTheDocument();
     expect(mockToggleEnabled).not.toHaveBeenCalled();
     expect(mockGetOAuthStatuses).toHaveBeenCalledTimes(1);
+  });
+
+  it("renews a near-expiry token without enabling the source, and returns focus", async () => {
+    const user = userEvent.setup();
+    const registeredOAuthServer = {
+      ...oauthServer,
+      is_registered: true,
+      gateway_id: "gateway-github",
+    };
+    mockUseQuery.mockReturnValue(
+      queryResult({
+        data: { ...response, servers: [registeredOAuthServer], total: 1 },
+      }),
+    );
+    const statusesWith = (status: OAuthTokenStatus) => ({
+      statuses: {
+        "gateway-github": {
+          oauth_enabled: true,
+          grant_type: "authorization_code",
+          user_token_status: { status, authorized: true },
+        },
+      },
+      failures: {},
+    });
+    mockGetOAuthStatuses
+      .mockResolvedValueOnce(statusesWith("near_expiry"))
+      .mockResolvedValue(statusesWith("valid"));
+    renderWithRouter(<ServerCatalog />);
+
+    await user.click(await screen.findByRole("button", { name: "Reauthorize GitHub" }));
+
+    await waitFor(() =>
+      expect(mockTriggerOAuthAuthorization).toHaveBeenCalledWith("gateway-github"),
+    );
+    expect(mockToggleEnabled).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Actions for GitHub" })).toHaveFocus(),
+    );
   });
 
   it("refreshes caller OAuth status without gateway mutations when update is forbidden", async () => {
@@ -806,9 +1068,7 @@ describe("ServerCatalog", () => {
     });
     renderWithRouter(<ServerCatalog />);
 
-    expect(await screen.findByText("Needs authorization")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Actions for GitHub" }));
-    await user.click(screen.getByRole("menuitem", { name: "Authorize" }));
+    await user.click(await screen.findByRole("button", { name: "Authorize GitHub" }));
 
     await waitFor(() =>
       expect(mockTriggerOAuthAuthorization).toHaveBeenCalledWith("gateway-github"),
@@ -875,7 +1135,14 @@ describe("ServerCatalog", () => {
     expect(mockRegisterCatalogServer).toHaveBeenCalledTimes(1);
     expect(mockOpenOAuthAuthorizationPopup).toHaveBeenCalledTimes(2);
     expect(mockTriggerOAuthAuthorization).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole("button", { name: "Actions for GitHub" })).toHaveFocus();
+    expect(screen.getByRole("region", { name: "Expose components" })).toHaveAttribute(
+      "data-gateway-id",
+      "registered-server",
+    );
+    await user.click(screen.getByRole("button", { name: "Back to catalog" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Actions for GitHub" })).toHaveFocus(),
+    );
   });
 
   it("shows localized guidance with the provider description", async () => {
@@ -1466,6 +1733,8 @@ describe("ServerCatalog", () => {
     });
     await user.click(screen.getByRole("button", { name: "Add Public Notes" }));
 
+    await screen.findByRole("region", { name: "Expose components" });
+    await user.click(screen.getByRole("button", { name: "Back to catalog" }));
     await waitFor(() => expect(liveRegion()).toBeEmptyDOMElement());
   });
 
@@ -1565,6 +1834,10 @@ describe("ServerCatalog", () => {
       updateCatalog(response)?.servers.find((server) => server.id === openAvailable.id),
     ).toMatchObject({ is_registered: true, gateway_id: "registered-server" });
     expect(refetch).toHaveBeenCalledOnce();
+    expect(screen.getByRole("region", { name: "Expose components" })).toHaveAttribute(
+      "data-gateway-id",
+      "registered-server",
+    );
   });
 
   it("opens an API-key dialog and submits catalog registration fields", async () => {
@@ -1590,6 +1863,10 @@ describe("ServerCatalog", () => {
     );
     expect(setData).toHaveBeenCalledOnce();
     expect(screen.queryByRole("dialog", { name: "Add Secret Service" })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Expose components" })).toHaveAttribute(
+      "data-gateway-id",
+      "registered-server",
+    );
   });
 
   it("requires an API key before registration", async () => {
@@ -1648,7 +1925,7 @@ describe("ServerCatalog", () => {
     expect(screen.getAllByRole("alert")).toHaveLength(1);
   });
 
-  it("closes the API-key dialog and surfaces an already-connected conflict on the grid", async () => {
+  it("keeps rejected API-key settings visible with inline conflict feedback", async () => {
     const user = userEvent.setup();
     const refetch = vi.fn().mockResolvedValue(undefined);
     mockUseQuery.mockReturnValue(queryResult({ refetch }));
@@ -1662,8 +1939,12 @@ describe("ServerCatalog", () => {
     await user.type(within(dialog).getByLabelText(/^API key/), "test-api-key"); // pragma: allowlist secret
     await user.click(within(dialog).getByRole("button", { name: "Add server" }));
 
-    expect(await screen.findByText("Secret Service is already connected.")).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Add Secret Service" })).not.toBeInTheDocument();
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Your submitted settings were not saved",
+    );
+    expect(screen.getByRole("dialog", { name: "Add Secret Service" })).toBeVisible();
+    expect(within(dialog).getByLabelText(/^API key/)).toHaveValue("test-api-key");
+    expect(screen.queryByRole("region", { name: "Expose components" })).not.toBeInTheDocument();
     expect(refetch).toHaveBeenCalled();
   });
 
@@ -1711,7 +1992,7 @@ describe("ServerCatalog", () => {
     expect(teamScopeState.onTeamChange).toHaveBeenCalledWith("team-alpha");
   });
 
-  it("refetches an already-registered response to obtain its gateway ID", async () => {
+  it("refreshes the catalog on an Open conflict without opening exposure or a success banner", async () => {
     const user = userEvent.setup();
     const refetch = vi.fn().mockResolvedValue(undefined);
     const setData = vi.fn();
@@ -1723,7 +2004,9 @@ describe("ServerCatalog", () => {
 
     await user.click(screen.getByRole("button", { name: "Add Public Notes" }));
 
-    expect(await screen.findByText("Public Notes is already connected.")).toBeInTheDocument();
+    await waitFor(() => expect(refetch).toHaveBeenCalledOnce());
+    expect(screen.queryByText("Public Notes is already connected.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Expose components" })).not.toBeInTheDocument();
     expect(setData).not.toHaveBeenCalled();
     expect(refetch).toHaveBeenCalledOnce();
     expect(screen.queryByText("Server already registered")).not.toBeInTheDocument();

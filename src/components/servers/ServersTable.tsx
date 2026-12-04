@@ -18,6 +18,8 @@ import { formatLocalDateTime } from "../../utils/formatDate";
 import { CopyButton } from "@/components/ui/copy-button";
 import { TruncatedText } from "@/components/ui/truncated-text";
 import type { OAuthStatusEntry } from "@/api/oauth";
+import { ExposeComponentsButton } from "@/components/gateways/ExposeComponentsButton";
+import { isOAuthServer } from "@/lib/serverStatus";
 import { ServerStatusIndicator } from "./ServerStatusIndicator";
 
 function getLastSeenValue(server: MCPServer): string | undefined {
@@ -48,6 +50,8 @@ function getVisibilityConfig(visibility: MCPServer["visibility"]) {
 }
 
 interface ServersTableProps {
+  unexposedGatewayIds?: Readonly<Record<string, boolean>>;
+  onExpose?: (id: string) => void;
   renderOAuthValidation?: (server: MCPServer, variant: "actions" | "result") => ReactNode;
   servers: MCPServer[];
   isLoading: boolean;
@@ -64,6 +68,8 @@ interface ServersTableProps {
 }
 
 export function ServersTable({
+  unexposedGatewayIds = {},
+  onExpose,
   servers,
   renderOAuthValidation,
   isLoading,
@@ -127,12 +133,20 @@ export function ServersTable({
         </TableHeader>
         <TableBody>
           {servers.map((server) => {
-            const resourcesCount = getResourceCount(server);
-            const promptsCount = getPromptCount(server);
-            const toolCount = getToolCount(server);
+            const componentCounts = [
+              { id: "mcpServer.table.components.tools", count: getToolCount(server) },
+              { id: "mcpServer.table.components.resources", count: getResourceCount(server) },
+              { id: "mcpServer.table.components.prompts", count: getPromptCount(server) },
+            ].filter(({ count }) => count > 0);
             const lastSeen = getLastSeenValue(server);
             const visibility = getVisibilityConfig(server.visibility);
             const VisibilityIcon = visibility.Icon;
+            const oauthStatus = oauthStatuses?.[server.id];
+            const canExpose =
+              !isOAuthServer(server) ||
+              oauthStatus?.state === "not_applicable" ||
+              (oauthStatus?.state === "ready" &&
+                ["valid", "near_expiry"].includes(oauthStatus.tokenStatus));
             const validationResult = renderOAuthValidation?.(server, "result");
 
             return (
@@ -146,26 +160,24 @@ export function ServersTable({
                   </TableCell>
                   <TableCell className="px-4 py-2.5">
                     <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                      <span>
-                        {intl.formatMessage(
-                          { id: "mcpServer.table.components.tools" },
-                          { count: toolCount },
-                        )}
-                      </span>
-                      <span>•</span>
-                      <span>
-                        {intl.formatMessage(
-                          { id: "mcpServer.table.components.resources" },
-                          { count: resourcesCount },
-                        )}
-                      </span>
-                      <span>•</span>
-                      <span>
-                        {intl.formatMessage(
-                          { id: "mcpServer.table.components.prompts" },
-                          { count: promptsCount },
-                        )}
-                      </span>
+                      {componentCounts.length === 0 ? (
+                        <span>{intl.formatMessage({ id: "mcpServer.table.components.none" })}</span>
+                      ) : (
+                        componentCounts.map(({ id, count }, index) => (
+                          // Separator travels with its item so it never ends a wrapped line.
+                          <span key={id}>
+                            {index > 0 && <span className="mr-2">•</span>}
+                            {intl.formatMessage({ id }, { count })}
+                          </span>
+                        ))
+                      )}
+                      {unexposedGatewayIds[server.id] && onExpose && canExpose && (
+                        <ExposeComponentsButton
+                          gatewayId={server.id}
+                          name={server.name}
+                          onClick={() => onExpose(server.id)}
+                        />
+                      )}
                     </div>
                   </TableCell>
                   <TableCell className="px-4 py-2.5 text-xs text-muted-foreground">

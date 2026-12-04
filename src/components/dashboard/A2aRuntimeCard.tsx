@@ -1,9 +1,10 @@
 /**
  * A2aRuntimeCard (#7324) — the A2A home view.
  *
- * Title with a "Refreshed X ago" hint, the agent/success/response stat row, and
- * the shared dependency chips. The top-right status, the transport badge and
- * the subsystem row need runtime data no endpoint reports yet (#7323).
+ * Title with a "Refreshed X ago" hint, a top-right status derived from the agent
+ * counts (see `a2aHeader.ts`), the agent/success/response stat row, and the
+ * shared dependency chips. The transport badge and the subsystem row need
+ * runtime data no endpoint reports yet (#7323).
  */
 
 import { useIntl } from "react-intl";
@@ -17,13 +18,20 @@ import { useSystemHealth, type SystemHealthResult } from "@/hooks/useSystemHealt
 import { EmptyStatePlaceholder } from "./EmptyStatePlaceholder";
 import { HealthFooterChips, HealthFooterChipsSkeleton } from "./HealthFooterChips";
 import { PermissionDenied } from "./PermissionDenied";
+import { a2aHeaderKind, a2aHeaderTone, type A2aHeaderKind } from "./a2aHeader";
 import { formatRefreshedHint } from "./refreshedHint";
+import { StatusDot } from "./StatusDot";
 import { StatBlock } from "./SystemStat";
 import { formatResponseTime, secondsToMs, UNAVAILABLE } from "./systemMetrics";
 
 /** Guards against a partial or malformed aggregate. */
 const num = (value: unknown): number | null =>
   typeof value === "number" && !Number.isNaN(value) ? value : null;
+
+const HEADER_MESSAGE_ID: Record<A2aHeaderKind, string> = {
+  active: "dashboard.home.a2a.header.active",
+  disabled: "dashboard.home.a2a.header.disabled",
+};
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
@@ -68,6 +76,7 @@ export function A2aRuntimeCard({ health: sharedHealth }: { health?: SystemHealth
   }
 
   const refreshedText = formatRefreshedHint(intl, lastUpdated);
+  const headerKind = loading ? null : a2aHeaderKind(counts);
 
   // No interactions means the aggregate reports 0, not null, for both rates.
   const measured = (num(metrics?.totalInteractions) ?? 0) > 0;
@@ -82,12 +91,22 @@ export function A2aRuntimeCard({ health: sharedHealth }: { health?: SystemHealth
 
   return (
     <Shell>
-      <div className="space-y-1">
-        <div className="text-sm font-medium text-foreground">
-          {intl.formatMessage({ id: "dashboard.home.a2a.title" })}
+      <div className="flex items-start justify-between gap-4">
+        <div className="space-y-1">
+          <div className="text-sm font-medium text-foreground">
+            {intl.formatMessage({ id: "dashboard.home.a2a.title" })}
+          </div>
+          {refreshedText && <div className="text-xs text-muted-foreground">{refreshedText}</div>}
+          {loading && !refreshedText && <Skeleton className="h-4 w-28" />}
         </div>
-        {refreshedText && <div className="text-xs text-muted-foreground">{refreshedText}</div>}
-        {loading && !refreshedText && <Skeleton className="h-4 w-28" />}
+        {headerKind && (
+          <StatusDot
+            tone={a2aHeaderTone(headerKind)}
+            className="shrink-0 text-sm text-muted-foreground"
+          >
+            {intl.formatMessage({ id: HEADER_MESSAGE_ID[headerKind] })}
+          </StatusDot>
+        )}
       </div>
 
       <div className="grid grid-cols-3 gap-4">

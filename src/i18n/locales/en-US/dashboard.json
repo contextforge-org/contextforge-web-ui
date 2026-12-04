@@ -37,6 +37,8 @@
   "dashboard.home.a2a.empty": "No agents have been added yet.",
   "dashboard.home.a2a.notConfigured": "A2A is turned off on this server.",
   "dashboard.home.a2a.error": "Couldn't load agent metrics.",
+  "dashboard.home.a2a.header.active": "Active",
+  "dashboard.home.a2a.header.disabled": "Disabled",
   "dashboard.home.placeholder.rest": "No REST API sources have been added yet.",
   "dashboard.home.placeholder.grpc": "No gRPC sources have been added yet.",
   "dashboard.home.permissionDenied": "You do not have permission to view this.",

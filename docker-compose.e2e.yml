@@ -41,7 +41,9 @@ services:
 
   gateway:
     # Keep in sync with openapi.json's `info.version` — the API surface this repo's BFF proxies to.
-    image: ghcr.io/ibm/mcp-context-forge:v1.1.0
+    # A commit, not a release: no release has IBM/mcp-context-forge#7282 and #7674 yet.
+    # Move to the first release that contains 20eef2d.
+    image: ghcr.io/ibm/mcp-context-forge:20eef2dff696779a9742784db10154e6e5fef7c7
     environment:
       HOST: 0.0.0.0
       GUNICORN_WORKERS: "1"

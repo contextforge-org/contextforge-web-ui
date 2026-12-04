@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import type { ReactElement, Ref } from "react";
 import type { LucideIcon } from "lucide-react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -14,6 +14,8 @@ interface StatusIndicatorProps {
   label: string;
   /** The unabbreviated label, announced in place of `label` when the two differ. */
   fullLabel?: string;
+  /** The trigger, for a caller that hands focus back to it. Null without `children`. */
+  triggerRef?: Ref<HTMLButtonElement>;
   /**
    * Overrides the name the visible label gives the trigger. Pass it where the
    * label alone does not say what the status is about.
@@ -60,6 +62,7 @@ export function StatusIndicator({
   labelClassName = "text-muted-foreground",
   label,
   fullLabel,
+  triggerRef,
   triggerAriaLabel,
   contentAriaLabel,
   size = "xs",
@@ -87,6 +90,7 @@ export function StatusIndicator({
   return (
     <Popover onOpenChange={onOpenChange}>
       <PopoverTrigger
+        ref={triggerRef}
         type="button"
         aria-label={triggerAriaLabel}
         className={cn(layout, TRIGGER_CLASS, className)}
