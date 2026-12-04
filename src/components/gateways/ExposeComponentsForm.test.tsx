@@ -93,6 +93,24 @@ describe("ExposeComponentsForm", () => {
       ).toBeInTheDocument();
     });
 
+    it("navigates to Virtual Servers from the intro link", async () => {
+      const user = userEvent.setup();
+      renderWithProviders(<ExposeComponentsForm {...defaultProps} />);
+
+      await user.click(await screen.findByRole("button", { name: "virtual server" }));
+
+      expect(window.location.pathname).toBe("/app/gateways");
+    });
+
+    it("explains inbound OAuth in a popover", async () => {
+      const user = userEvent.setup();
+      renderWithProviders(<ExposeComponentsForm {...defaultProps} />);
+
+      await user.click(await screen.findByRole("button", { name: "OAuth information" }));
+
+      expect(await screen.findByText(/Inbound clients are the AI clients/i)).toBeVisible();
+    });
+
     it("should render action buttons", async () => {
       renderWithProviders(<ExposeComponentsForm {...defaultProps} />);
 

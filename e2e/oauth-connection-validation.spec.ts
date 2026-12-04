@@ -98,11 +98,7 @@ for (const catalog of [false, true]) {
       });
       await page.goto(catalog ? APP.SERVER_CATALOG : APP.SERVERS);
       const popupPromise = context.waitForEvent("page");
-      if (catalog) {
-        await page.getByRole("button", { name: "Actions for Validation server" }).click();
-        await page.getByRole("menuitem", { name: "Authorize", exact: true }).click();
-      }
-      if (!catalog) await page.getByRole("button", { name: "Authorize Validation server" }).click();
+      await page.getByRole("button", { name: "Authorize Validation server" }).click();
       const popup = await popupPromise;
       await popup.waitForURL(/\/oauth\/authorize\//);
       authorized = true;

@@ -37,6 +37,8 @@
   "dashboard.home.a2a.empty": "Aún no se han añadido agentes.",
   "dashboard.home.a2a.notConfigured": "A2A está desactivado en este servidor.",
   "dashboard.home.a2a.error": "No se pudieron cargar las métricas de los agentes.",
+  "dashboard.home.a2a.header.active": "Activos",
+  "dashboard.home.a2a.header.disabled": "Deshabilitados",
   "dashboard.home.placeholder.rest": "Aún no se han añadido fuentes de API REST.",
   "dashboard.home.placeholder.grpc": "Aún no se han añadido fuentes de gRPC.",
   "dashboard.home.permissionDenied": "No tienes permiso para ver esto.",

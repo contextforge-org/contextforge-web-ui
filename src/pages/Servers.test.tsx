@@ -3,11 +3,16 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { render } from "@testing-library/react";
 import { toast } from "sonner";
+import { useGatewayExposureStatus } from "@/hooks/useGatewayExposureStatus";
 import { Servers } from "./Servers";
 import { RouterProvider } from "@/router";
 import { I18nProvider } from "@/i18n";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ReactElement } from "react";
+
+vi.mock("@/hooks/useGatewayExposureStatus", () => ({
+  useGatewayExposureStatus: vi.fn(() => ({})),
+}));
 
 // Mock the api client to avoid AbortSignal issues with MSW in Node.js
 vi.mock("@/api/client", () => ({
@@ -95,6 +100,7 @@ describe("Servers", () => {
   beforeEach(() => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.clearAllMocks();
+    vi.mocked(useGatewayExposureStatus).mockReturnValue({});
     mockPermissionsLoading = false;
     mockHasPermission.mockReturnValue(true);
   });
@@ -102,6 +108,81 @@ describe("Servers", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
+
+  it("resumes exposure from a loaded MCP server and returns focus on Back", async () => {
+    const user = userEvent.setup();
+    const actual = await vi.importActual<typeof import("@/hooks/useGatewayExposureStatus")>(
+      "@/hooks/useGatewayExposureStatus",
+    );
+    vi.mocked(useGatewayExposureStatus).mockImplementation(actual.useGatewayExposureStatus);
+    let associationCalls = 0;
+    vi.mocked(api.get).mockImplementation(async (path) => {
+      if (path.endsWith("/impact-preview")) {
+        associationCalls += 1;
+        if (associationCalls > 1) return new Promise(() => {});
+        return { gatewayId: "server-0", servers: [] };
+      }
+      if (path.includes("/v1/mcp-servers?"))
+        return { gateways: [mockServerDetails], nextCursor: null };
+      if (path === "/v1/mcp-servers/server-0") return mockServerDetails;
+      return [];
+    });
+    renderWithRouter(<Servers />);
+    await user.click(
+      await screen.findByRole("button", { name: "Expose components for Test Server 0" }),
+    );
+    await screen.findByRole("heading", { name: "Expose MCP tools, resources, and prompts" });
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Expose components for Test Server 0" }),
+      ).toHaveFocus(),
+    );
+    expect(api.post).not.toHaveBeenCalled();
+    expect(associationCalls).toBe(1);
+  });
+
+  it("cancels exposure back to the server list", async () => {
+    const user = userEvent.setup();
+    const actual = await vi.importActual<typeof import("@/hooks/useGatewayExposureStatus")>(
+      "@/hooks/useGatewayExposureStatus",
+    );
+    vi.mocked(useGatewayExposureStatus).mockImplementation(actual.useGatewayExposureStatus);
+    vi.mocked(api.get).mockImplementation(async (path) => {
+      if (path.endsWith("/impact-preview")) return { gatewayId: "server-0", servers: [] };
+      if (path.includes("/v1/mcp-servers?"))
+        return { gateways: [mockServerDetails], nextCursor: null };
+      if (path === "/v1/mcp-servers/server-0") return mockServerDetails;
+      return [];
+    });
+    renderWithRouter(<Servers />);
+    await user.click(
+      await screen.findByRole("button", { name: "Expose components for Test Server 0" }),
+    );
+    await screen.findByRole("heading", { name: "Expose MCP tools, resources, and prompts" });
+    expect(screen.queryByRole("button", { name: "Skip" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Expose components for Test Server 0" }),
+      ).toHaveFocus(),
+    );
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it.each(["servers.create", "gateways.read"])(
+    "hides exposure actions without %s",
+    async (permission) => {
+      mockHasPermission.mockImplementation((value) => value !== permission);
+      vi.mocked(useGatewayExposureStatus).mockReturnValue({ "server-0": true });
+      vi.mocked(api.get).mockResolvedValueOnce({ gateways: [mockServerDetails], nextCursor: null });
+      renderWithRouter(<Servers />);
+      await screen.findByText("Test Server 0");
+      expect(
+        screen.queryByRole("button", { name: "Expose components for Test Server 0" }),
+      ).not.toBeInTheDocument();
+    },
+  );
 
   it("renders a loading placeholder while the initial server fetch is pending", () => {
     const pendingRequest = new Promise(() => {});
@@ -1724,11 +1805,13 @@ describe("Servers", () => {
       // Radix lifts the modal's body pointer-events lock after unmount.
       await waitFor(() => expect(document.body.style.pointerEvents).not.toBe("none"));
       const panel = screen.getByRole("region", { name: /Test Server 0/i });
-      expect(within(panel).getByText("Authorization required")).toBeVisible();
-      expect(within(panel).getAllByText("Authorization required")).toHaveLength(1);
+      expect(within(panel).getByText("Authorize")).toBeVisible();
+      expect(within(panel).getAllByText("Authorize")).toHaveLength(1);
       await user.click(within(panel).getByRole("button", { name: "Authorize Test Server 0" }));
       expect(await screen.findByText("Fresh tool")).toBeVisible();
-      expect(screen.queryByText("Authorization required")).not.toBeInTheDocument();
+      expect(
+        within(screen.getByRole("region", { name: /Test Server 0/i })).queryByText("Authorize"),
+      ).not.toBeInTheDocument();
       expect(authorize).toHaveBeenCalledTimes(2);
     });
 
@@ -1886,8 +1969,12 @@ describe("Servers", () => {
       setupOAuth({ statusUnavailable: true });
       renderWithRouter(<Servers />, "/app/servers?selected=server-0");
       const panel = await screen.findByRole("region", { name: /Test Server 0/i });
-      expect(await within(panel).findByText("Authorization status unavailable")).toBeVisible();
-      expect(within(panel).queryByText("Authorization required")).not.toBeInTheDocument();
+      expect(
+        await within(panel).findByRole("button", {
+          name: "Check status for Test Server 0",
+        }),
+      ).toBeVisible();
+      expect(within(panel).queryByText("Authorize")).not.toBeInTheDocument();
     });
 
     it("prevents duplicate attempts and does not reopen closed details when a callback arrives", async () => {
@@ -2041,7 +2128,7 @@ describe("Servers", () => {
       );
       await waitFor(() => expect(chip).toHaveFocus());
       expect(screen.queryByRole("region", { name: /Test Server 0/i })).not.toBeInTheDocument();
-      expect(within(screen.getByRole("table")).getAllByText("Auth")).toHaveLength(2);
+      expect(within(screen.getByRole("table")).getAllByText("Authorize")).toHaveLength(2);
     });
 
     it("keeps expired-token wording after dismissing an authorization failure", async () => {
@@ -2052,14 +2139,14 @@ describe("Servers", () => {
       const details = await screen.findByRole("region", { name: /Test Server 0/i });
       await user.click(await screen.findByRole("tab", { name: "Components" }));
       await user.click(
-        await within(details).findByRole("button", { name: "Authorize Test Server 0" }),
+        await within(details).findByRole("button", { name: "Reauthorize Test Server 0" }),
       );
       await user.click(
         within(await screen.findByRole("dialog")).getByRole("button", { name: "Dismiss" }),
       );
       const panel = screen.getByRole("region", { name: /Test Server 0/i });
       expect(within(panel).getByText("Authorization expired")).toBeVisible();
-      expect(within(panel).queryByText("Authorization required")).not.toBeInTheDocument();
+      expect(within(panel).queryByText("Authorize")).not.toBeInTheDocument();
     });
 
     it("does not offer authorization while the token status loads", async () => {
