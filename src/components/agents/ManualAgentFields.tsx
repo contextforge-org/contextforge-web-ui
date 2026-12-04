@@ -8,7 +8,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { SegmentedRadio } from "@/components/ui/segmented-radio";
 import type { ConnectAgentFormState } from "@/hooks/useConnectAgentForm";
 import { VisibilityFields } from "./VisibilityFields";
-import { BindingLegend, TextField } from "./agentFormParts";
+import { BindingLegend, RequiredMark, TextField } from "./agentFormParts";
 import { TagsAndDescriptionFields } from "./TagsAndDescriptionFields";
 import {
   AGENT_AUTH_TYPES,
@@ -158,7 +158,7 @@ export function ManualAgentFields({ form }: { form: ConnectAgentFormState }) {
 
       <div className="flex flex-wrap gap-x-10 gap-y-4">
         <fieldset className="space-y-2">
-          <BindingLegend showNote={httpJsonUnavailable} />
+          <BindingLegend showNote={httpJsonUnavailable} required />
           <RadioGroup
             value={form.protocolBinding}
             onValueChange={(value) => form.setProtocolBinding(value as ProtocolBinding)}
@@ -186,9 +186,7 @@ export function ManualAgentFields({ form }: { form: ConnectAgentFormState }) {
         <fieldset className="space-y-2">
           <legend className="mb-2.5 text-sm font-medium text-foreground">
             {intl.formatMessage({ id: "agents.connect.manual.version.label" })}
-            <span className="text-destructive" aria-hidden="true">
-              *
-            </span>
+            <RequiredMark />
           </legend>
           <RadioGroup
             value={form.protocolVersion}

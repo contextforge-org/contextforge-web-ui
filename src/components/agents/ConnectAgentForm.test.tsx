@@ -1167,6 +1167,15 @@ describe("ConnectAgentForm", () => {
       expect(await screen.findByText("HTTP+JSON is not available")).toBeInTheDocument();
     });
 
+    it("marks both protocol legends required for a screen reader", async () => {
+      const user = setup();
+
+      await openManual(user);
+
+      expect(screen.getByText("Protocol binding")).toHaveTextContent("(required)");
+      expect(screen.getByText("Protocol version")).toHaveTextContent("(required)");
+    });
+
     it("sends the JSON-RPC binding unless another is chosen", async () => {
       const created = mockCreate();
       const user = setup();

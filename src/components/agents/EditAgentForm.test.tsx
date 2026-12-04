@@ -122,12 +122,25 @@ describe("EditAgentForm", () => {
       screen.getByRole("button", { name: /More information about Protocol binding/ }),
     );
     expect(await screen.findByText("HTTP+JSON is not available")).toBeInTheDocument();
+    expect(screen.getByText("Protocol binding")).not.toHaveTextContent("(required)");
+    expect(screen.queryByText(/JSON-RPC is recommended/)).not.toBeInTheDocument();
+  });
+
+  it("warns that moving an HTTP+JSON agent to JSON-RPC cannot be undone", () => {
+    renderForm(makeAgent({ protocolBinding: "http_json" }));
+
+    expect(
+      screen.getByText(
+        "JSON-RPC is recommended. This cannot be changed back after saving changes.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("lets an agent already on HTTP+JSON switch to JSON-RPC and back", async () => {
     const agent = makeAgent({ protocolBinding: "http_json" });
     const { user } = renderForm(agent);
 
+    expect(screen.getByText("Protocol binding")).toHaveTextContent("(required)");
     expect(screen.getByRole("radio", { name: "HTTP+JSON" })).toBeEnabled();
     expect(
       screen.queryByRole("button", { name: /More information about Protocol binding/ }),

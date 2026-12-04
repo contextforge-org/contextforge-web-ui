@@ -252,6 +252,7 @@
   "agents.edit.saving": "Salvando…",
   "agents.edit.success": "{name} foi salvo.",
   "agents.edit.error.save": "Não foi possível salvar o agente.",
+  "agents.edit.binding.jsonrpcRecommended": "JSON-RPC é recomendado. Isso não pode ser desfeito depois de salvar as alterações.",
   "agents.edit.auth.current": "Usa {type}. A credencial armazenada não é exibida.",
   "agents.edit.auth.change": "Alterar credenciais",
   "agents.edit.auth.oauth": "OAuth2",

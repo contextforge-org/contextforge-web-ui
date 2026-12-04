@@ -8,17 +8,32 @@ import { Field } from "@/components/ui/field";
 import { FormInput } from "@/components/ui/form-input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
-/** The "Protocol binding" legend, with a note on why HTTP+JSON cannot be chosen. */
-export function BindingLegend({ showNote }: { showNote: boolean }) {
+/** The marker a field carries when it must be filled in, as `Field` renders it. */
+export function RequiredMark() {
+  const intl = useIntl();
+  return (
+    <>
+      <span aria-hidden="true" className="text-destructive">
+        {" "}
+        *
+      </span>
+      <span className="sr-only"> {intl.formatMessage({ id: "common.field.required" })}</span>
+    </>
+  );
+}
+
+/**
+ * The "Protocol binding" legend, with a note on why HTTP+JSON cannot be chosen. A binding
+ * the form shows as read-only asks nothing of the user, so it carries no required marker.
+ */
+export function BindingLegend({ showNote, required }: { showNote: boolean; required: boolean }) {
   const intl = useIntl();
   const label = intl.formatMessage({ id: "agents.connect.manual.binding.label" });
   return (
     <legend className="mb-2.5 flex items-center gap-1.5 text-sm font-medium text-foreground">
       <span>
         {label}
-        <span className="text-destructive" aria-hidden="true">
-          *
-        </span>
+        {required && <RequiredMark />}
       </span>
       {showNote && (
         <Popover>
