@@ -8,7 +8,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { SegmentedRadio } from "@/components/ui/segmented-radio";
 import type { ConnectAgentFormState } from "@/hooks/useConnectAgentForm";
 import { VisibilityFields } from "./VisibilityFields";
-import { TextField } from "./agentFormParts";
+import { BindingLegend, TextField } from "./agentFormParts";
 import { TagsAndDescriptionFields } from "./TagsAndDescriptionFields";
 import {
   AGENT_AUTH_TYPES,
@@ -158,12 +158,7 @@ export function ManualAgentFields({ form }: { form: ConnectAgentFormState }) {
 
       <div className="flex flex-wrap gap-x-10 gap-y-4">
         <fieldset className="space-y-2">
-          <legend className="mb-2.5 text-sm font-medium text-foreground">
-            {intl.formatMessage({ id: "agents.connect.manual.binding.label" })}
-            <span className="text-destructive" aria-hidden="true">
-              *
-            </span>
-          </legend>
+          <BindingLegend showNote={httpJsonUnavailable} />
           <RadioGroup
             value={form.protocolBinding}
             onValueChange={(value) => form.setProtocolBinding(value as ProtocolBinding)}
@@ -180,18 +175,12 @@ export function ManualAgentFields({ form }: { form: ConnectAgentFormState }) {
                 value="http_json"
                 id="agent-binding-http"
                 disabled={httpJsonUnavailable}
-                aria-describedby={httpJsonUnavailable ? "agent-binding-http-note" : undefined}
               />
               <Label htmlFor="agent-binding-http" className="font-normal">
                 {intl.formatMessage({ id: "agents.connect.manual.binding.http" })}
               </Label>
             </div>
           </RadioGroup>
-          {httpJsonUnavailable && (
-            <p id="agent-binding-http-note" className="max-w-xs text-xs text-muted-foreground">
-              {intl.formatMessage({ id: "agents.connect.manual.binding.httpUnavailable" })}
-            </p>
-          )}
         </fieldset>
 
         <fieldset className="space-y-2">

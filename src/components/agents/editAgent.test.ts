@@ -174,6 +174,7 @@ describe("toAuthType", () => {
   it("passes through a type the form knows", () => {
     expect(toAuthType("bearer")).toBe("bearer");
     expect(toAuthType("query_param")).toBe("query_param");
+    expect(toAuthType("oauth")).toBe("oauth");
   });
 
   it("reads an absent or unknown type as none", () => {

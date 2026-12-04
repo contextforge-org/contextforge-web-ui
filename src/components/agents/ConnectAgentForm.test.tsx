@@ -1161,7 +1161,10 @@ describe("ConnectAgentForm", () => {
 
       expect(screen.getByRole("radio", { name: "JSON-RPC" })).toBeChecked();
       expect(screen.getByRole("radio", { name: "HTTP+JSON" })).toBeDisabled();
-      expect(screen.getByText(/HTTP\+JSON is unavailable/)).toBeInTheDocument();
+      await user.click(
+        screen.getByRole("button", { name: /More information about Protocol binding/ }),
+      );
+      expect(await screen.findByText("HTTP+JSON is not available")).toBeInTheDocument();
     });
 
     it("sends the JSON-RPC binding unless another is chosen", async () => {
