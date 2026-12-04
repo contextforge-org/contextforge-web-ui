@@ -1910,6 +1910,11 @@ describe("Servers", () => {
       await act(async () => cancelRetry());
       expect(button).toBeEnabled();
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Actions for Test Server 0" }));
+      expect(await screen.findByRole("menuitem", { name: /^Refresh$/i })).not.toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
     });
 
     it("releases a timed-out attempt and retries from the existing failure dialog", async () => {

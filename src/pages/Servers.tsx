@@ -68,10 +68,13 @@ export function Servers() {
   const dialogAttempt = oauthDialogServerId ? oauthAttempts[oauthDialogServerId] : undefined;
   const pendingAuthorizationIds = useRef(new Set<string>());
   const authorizationControllers = useRef(new Map<string, AbortController>());
+  const mounted = useRef(false);
   useEffect(() => {
+    mounted.current = true;
     const controllers = authorizationControllers.current;
     const pending = pendingAuthorizationIds.current;
     return () => {
+      mounted.current = false;
       controllers.forEach((controller) => controller.abort());
       controllers.clear();
       pending.clear();
@@ -314,7 +317,7 @@ export function Servers() {
         setComponentRefreshErrors((prev) => ({ ...prev, [id]: { reason: sanitizeError(err) } }));
       } finally {
         pendingRefreshIds.current.delete(id);
-        if (!signal?.aborted)
+        if (mounted.current)
           setRefreshingServerIds((prev) => {
             const next = new Set(prev);
             next.delete(id);
