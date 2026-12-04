@@ -474,5 +474,9 @@
   "mcpServer.oauthValidation.error.unauthenticated": "Tu sesión ha caducado. Inicia sesión de nuevo.",
   "mcpServer.oauthValidation.genericTest": "Ejecutar prueba de conexión personalizada",
   "mcpServer.oauthValidation.providerError": "{guidance} Mensaje del proveedor: {description}",
-  "mcpServer.oauthValidation.actionLabel": "{action} {name}"
+  "mcpServer.oauthValidation.actionLabel": "{action} {name}",
+  "mcpServer.form.discovery.pending": "Buscando herramientas, recursos y prompts…",
+  "mcpServer.form.discovery.success": "Herramientas, recursos y prompts actualizados.",
+  "mcpServer.form.discovery.failure": "No se pudieron obtener las herramientas, los recursos y los prompts del servidor MCP.",
+  "mcpServer.form.discovery.failureReason": "No se pudieron obtener las herramientas, los recursos y los prompts del servidor MCP. Mensaje del servidor: {reason}"
 }
