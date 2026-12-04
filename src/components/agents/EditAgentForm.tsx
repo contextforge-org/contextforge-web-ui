@@ -1,6 +1,7 @@
 import { useIntl } from "react-intl";
 import { BackButton } from "@/components/ui/back-button";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -8,7 +9,14 @@ import { useEditAgentForm } from "@/hooks/useEditAgentForm";
 import type { A2AAgentRead } from "@/generated/types";
 import type { Agent } from "@/types/agent";
 import { AgentAuthFields, AUTH_TYPE_LABEL_IDS } from "./AgentAuthFields";
-import { BindingLegend, FormActions, StepHeader, SubmitError, TextField } from "./agentFormParts";
+import {
+  BindingLegend,
+  FormActions,
+  RequiredMark,
+  StepHeader,
+  SubmitError,
+  TextField,
+} from "./agentFormParts";
 import { TagsAndDescriptionFields } from "./TagsAndDescriptionFields";
 import { VisibilityFields } from "./VisibilityFields";
 import {
@@ -122,7 +130,7 @@ export function EditAgentForm({ agent, onCancel, onSaved }: EditAgentFormProps) 
 
               <div className="flex flex-wrap gap-x-10 gap-y-4">
                 <fieldset className="space-y-2">
-                  <BindingLegend showNote={httpJsonUnavailable} />
+                  <BindingLegend showNote={httpJsonUnavailable} required={!httpJsonUnavailable} />
                   {httpJsonUnavailable ? (
                     <p className="text-sm text-muted-foreground">
                       {intl.formatMessage({ id: "agents.connect.manual.binding.jsonrpc" })}
@@ -152,6 +160,7 @@ export function EditAgentForm({ agent, onCancel, onSaved }: EditAgentFormProps) 
                 <fieldset className="space-y-2">
                   <legend className="mb-2.5 text-sm font-medium text-foreground">
                     {intl.formatMessage({ id: "agents.connect.manual.version.label" })}
+                    <RequiredMark />
                   </legend>
                   <RadioGroup
                     value={form.protocolVersion}
@@ -172,6 +181,12 @@ export function EditAgentForm({ agent, onCancel, onSaved }: EditAgentFormProps) 
                   </RadioGroup>
                 </fieldset>
               </div>
+
+              {!httpJsonUnavailable && (
+                <Callout severity="warning">
+                  {intl.formatMessage({ id: "agents.edit.binding.jsonrpcRecommended" })}
+                </Callout>
+              )}
 
               <section
                 // The tabs carry their own "Authentication type" label.
