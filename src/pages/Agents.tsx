@@ -25,6 +25,7 @@ import { ConfirmDialog } from "@/components/servers/ConfirmDialog";
 import { AgentDetailsPanel } from "@/components/agents/AgentDetailsPanel";
 import type { AgentSkill } from "@/components/agents/agentSkills";
 import { ConnectAgentForm } from "@/components/agents/ConnectAgentForm";
+import { EditAgentForm } from "@/components/agents/EditAgentForm";
 import { getAgentSkillNames, type AgentSkillSource } from "@/components/agents/agentSkills";
 
 // Only the fields the card actually renders — `Agent` also carries credential
@@ -43,10 +44,11 @@ interface AgentCardProps {
   onOpen?: (id: string) => void;
   /** Omit to hide the action; the caller decides from the user's permissions. */
   onToggle?: (id: string, currentEnabled: boolean) => void;
+  onEdit?: (id: string) => void;
   onDelete?: (id: string) => void;
 }
 
-function AgentCard({ agent, onOpen, onToggle, onDelete }: AgentCardProps) {
+function AgentCard({ agent, onOpen, onToggle, onEdit, onDelete }: AgentCardProps) {
   const intl = useIntl();
   const MAX_VISIBLE_CHIPS = 8;
   const isActive = agent.enabled && agent.reachable;
@@ -88,7 +90,7 @@ function AgentCard({ agent, onOpen, onToggle, onDelete }: AgentCardProps) {
             )}
           </div>
 
-          {agent.id && (onOpen || onToggle || onDelete) && (
+          {agent.id && (onOpen || onToggle || onEdit || onDelete) && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
@@ -130,6 +132,11 @@ function AgentCard({ agent, onOpen, onToggle, onDelete }: AgentCardProps) {
                         ? "agents.card.actions.disable"
                         : "agents.card.actions.enable",
                     })}
+                  </DropdownMenuItem>
+                )}
+                {onEdit && (
+                  <DropdownMenuItem onClick={() => onEdit(agent.id as string)}>
+                    {intl.formatMessage({ id: "agents.card.actions.edit" })}
                   </DropdownMenuItem>
                 )}
                 {onDelete && (
@@ -210,6 +217,10 @@ export function Agents() {
   const [isConnecting, setIsConnecting] = useState(
     () => new URLSearchParams(window.location.search).get("openForm") === "true",
   );
+  const [editId, setEditId] = useState<string | null>(null);
+  // What the gateway holds now for the agent being edited. The list can be older than the
+  // details panel, so the form starts from this read, and from the list entry if it fails.
+  const [freshEdit, setFreshEdit] = useState<{ id: string; agent: Agent | null } | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
   const {
@@ -346,6 +357,30 @@ export function Agents() {
     }
   }, [deleteTarget, detailsId, setAgentsData, intl]);
 
+  const handleEdit = useCallback((id: string) => {
+    // The form replaces the list, so the panel it was opened from goes with it.
+    setIsDetailsOpen(false);
+    setFreshEdit(null);
+    setEditId(id);
+    agentsApi
+      .get(id)
+      .then((agent) => agent && setFreshEdit({ id, agent }))
+      .catch(() => setFreshEdit({ id, agent: null }));
+  }, []);
+
+  const handleSaved = useCallback(
+    (id: string, updated: A2AAgentRead | null) => {
+      // Only the form this save came from is closed, not one opened since.
+      setEditId((current) => (current === id ? null : current));
+      if (!updated) return;
+      // Keep the row's enabled state and tags if they changed while the form was open.
+      setAgentsData((prev) => prev?.map((a) => (a?.id === id ? { ...a, ...updated } : a)));
+      toast.success(intl.formatMessage({ id: "agents.edit.success" }, { name: updated.name }));
+      refetch().catch(() => {});
+    },
+    [setAgentsData, intl, refetch],
+  );
+
   const handleConnected = useCallback(
     (created: A2AAgentRead) => {
       setIsConnecting(false);
@@ -356,6 +391,30 @@ export function Agents() {
     },
     [intl, refetch],
   );
+
+  const listedEdit = editId ? (agents.find((a) => a.id === editId) ?? null) : null;
+  const editRead = freshEdit?.id === editId ? freshEdit : null;
+  const editAgent = listedEdit && editRead ? (editRead.agent ?? listedEdit) : null;
+  if (listedEdit && !editAgent) {
+    return (
+      <div className="p-6" role="status" aria-busy="true">
+        <span className="sr-only">{intl.formatMessage({ id: "common.loading" })}</span>
+      </div>
+    );
+  }
+  if (editAgent) {
+    return (
+      <div className="p-6">
+        <EditAgentForm
+          // A different agent starts from its own values, not the last one's.
+          key={editAgent.id}
+          agent={editAgent}
+          onCancel={() => setEditId(null)}
+          onSaved={(updated) => handleSaved(editAgent.id as string, updated)}
+        />
+      </div>
+    );
+  }
 
   if (isConnecting && canCreate) {
     return (
@@ -418,6 +477,7 @@ export function Agents() {
               agent={agent}
               onOpen={handleOpenDetails}
               onToggle={canUpdate ? handleToggle : undefined}
+              onEdit={canUpdate ? handleEdit : undefined}
               onDelete={canDelete ? handleDeleteRequest : undefined}
             />
           ))}
@@ -430,6 +490,7 @@ export function Agents() {
         open={isDetailsOpen && detailsAgent !== null}
         onClose={handleCloseDetails}
         onToggle={canUpdate ? handleToggle : undefined}
+        onEdit={canUpdate ? handleEdit : undefined}
         onDelete={canDelete ? handleDeleteRequest : undefined}
         onAddTag={canUpdate ? handleAddTag : undefined}
         onAddSkill={canUpdate ? handleAddSkill : undefined}
