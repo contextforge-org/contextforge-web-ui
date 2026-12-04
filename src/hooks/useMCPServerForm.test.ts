@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { createElement, type ReactNode } from "react";
+import { toast } from "sonner";
 import { I18nProvider } from "@/i18n";
 import {
   renderHook as renderHookWithoutIntl,
@@ -1317,9 +1318,17 @@ describe("useMCPServerForm", () => {
         }
       });
 
-      it.each(["success", "failure", "rejection"])(
-        "waits for discovery then advances on %s",
-        async (outcome) => {
+      it.each(
+        [undefined, "oauth-test"].flatMap((gatewayId) =>
+          ["success", "failure", "blank", "rejection", "server-rejection"].map((outcome) => ({
+            gatewayId,
+            outcome,
+          })),
+        ),
+      )(
+        "waits for discovery then advances on $outcome (gateway $gatewayId)",
+        async ({ gatewayId, outcome }) => {
+          const showError = vi.spyOn(toast, "error");
           vi.spyOn(serversApi, "triggerOAuthAuthorization").mockResolvedValue({
             type: "oauth_callback",
             status: "success",
@@ -1333,8 +1342,10 @@ describe("useMCPServerForm", () => {
               reject = rej;
             }),
           );
-          const { result } = await prepareOAuthForm();
-          const onSuccess = vi.fn();
+          const { result, unmount } = await prepareOAuthForm(gatewayId);
+          const onSuccess = vi.fn(() => {
+            if (gatewayId) unmount();
+          });
           let submission!: Promise<void>;
           act(() => {
             submission = result.current.handleSubmit(submitEvent, onSuccess);
@@ -1342,21 +1353,43 @@ describe("useMCPServerForm", () => {
           await waitFor(() => expect(discover).toHaveBeenCalled());
           expect(onSuccess).not.toHaveBeenCalled();
           expect(result.current.oauthPending).toBe(true);
+          expect(result.current.discoveryPending).toBe(true);
           await act(async () => {
             if (outcome === "rejection") reject(new Error("Raw discovery failure"));
-            else resolve({ success: outcome === "success", message: "Raw API message" });
+            else if (outcome === "server-rejection")
+              reject({ body: { message: "Raw API message" } });
+            else
+              resolve({
+                success: outcome === "success",
+                message: outcome === "blank" ? "  " : "Raw API message",
+              });
             await submission;
           });
           expect(onSuccess).toHaveBeenCalledExactlyOnceWith({ id: "oauth-test" });
           expect(result.current.oauthNotification).toBeNull();
-          expect(result.current.fetchToolsNotification).toEqual({
-            type: outcome === "success" ? "success" : "error",
-            message:
-              outcome === "success"
-                ? "Tools, resources, and prompts refreshed."
-                : "Failed to fetch tools, resources, and prompts from the MCP server.",
-          });
-          expect(result.current.oauthPending).toBe(false);
+          const message =
+            outcome === "success"
+              ? "Tools, resources, and prompts refreshed."
+              : "Failed to fetch tools, resources, and prompts from the MCP server." +
+                (["failure", "server-rejection"].includes(outcome)
+                  ? " Server message: Raw API message"
+                  : "");
+          if (gatewayId && outcome !== "success") {
+            expect(showError).toHaveBeenCalledExactlyOnceWith(message);
+            expect(showError.mock.invocationCallOrder[0]).toBeLessThan(
+              onSuccess.mock.invocationCallOrder[0],
+            );
+          } else {
+            expect(showError).not.toHaveBeenCalled();
+          }
+          if (!gatewayId) {
+            expect(result.current.fetchToolsNotification).toEqual({
+              type: outcome === "success" ? "success" : "error",
+              message,
+            });
+            expect(result.current.oauthPending).toBe(false);
+            expect(result.current.discoveryPending).toBe(false);
+          }
         },
       );
 

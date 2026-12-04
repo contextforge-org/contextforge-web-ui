@@ -1,5 +1,6 @@
 import { useState, useCallback, useMemo, useEffect, type FormEvent } from "react";
 import { z } from "zod";
+import { toast } from "sonner";
 import { useQuery } from "@/hooks/useQuery";
 import { useIntl } from "react-intl";
 import { oauthAuthorizationErrorMessage } from "@/lib/oauthConnectionValidation";
@@ -242,6 +243,7 @@ export interface UseMCPServerFormReturn {
   isValid: boolean;
   isSubmitting: boolean;
   oauthPending: boolean;
+  discoveryPending: boolean;
   oauthNotification: { type: "error"; message: string } | null;
   clearOAuthNotification: () => void;
   fetchToolsNotification: { type: "success" | "error"; message: string } | null;
@@ -369,6 +371,7 @@ export function useMCPServerForm(
   const [errors, setErrors] = useState<FormErrors>({});
 
   const [oauthPending, setOAuthPending] = useState(false);
+  const [discoveryPending, setDiscoveryPending] = useState(false);
   const [oauthNotification, setOAuthNotification] = useState<{
     type: "error";
     message: string;
@@ -787,6 +790,8 @@ export function useMCPServerForm(
       try {
         await serversApi.triggerOAuthAuthorization(responseGatewayId);
 
+        setDiscoveryPending(true);
+
         // Auto-activate the gateway after successful OAuth authorization
         try {
           await serversApi.toggleEnabled(responseGatewayId, true);
@@ -796,20 +801,27 @@ export function useMCPServerForm(
           // Don't fail the OAuth flow if activation fails - user can manually activate later
         }
 
-        // Fetch tools, resources, and prompts after successful OAuth
+        // Keep discovery feedback available even when edit completion unmounts the form.
+        let discoveryNotification: { type: "success" | "error"; message: string };
         try {
           const fetchResult = await serversApi.fetchToolsAfterOAuth(responseGatewayId);
-          setFetchToolsNotification({
+          const reason = fetchResult.message?.trim();
+          discoveryNotification = {
             type: fetchResult.success ? "success" : "error",
-            message: intl.formatMessage({
-              id: fetchResult.success
-                ? "mcpServer.form.discovery.success"
-                : "mcpServer.form.discovery.failure",
-            }),
-          });
+            message: intl.formatMessage(
+              {
+                id: fetchResult.success
+                  ? "mcpServer.form.discovery.success"
+                  : reason
+                    ? "mcpServer.form.discovery.failureReason"
+                    : "mcpServer.form.discovery.failure",
+              },
+              { reason },
+            ),
+          };
         } catch (fetchError) {
           const reason = parseApiError(fetchError, "");
-          setFetchToolsNotification({
+          discoveryNotification = {
             type: "error",
             message: intl.formatMessage(
               {
@@ -819,7 +831,11 @@ export function useMCPServerForm(
               },
               { reason },
             ),
-          });
+          };
+        }
+        setFetchToolsNotification(discoveryNotification);
+        if (isEditMode && discoveryNotification.type === "error") {
+          toast.error(discoveryNotification.message);
         }
 
         // The expose step mounts after discovery, so its initial queries see the new components.
@@ -842,9 +858,10 @@ export function useMCPServerForm(
         // Do not call onSuccess — leave the form open so the user can see the error.
       } finally {
         setOAuthPending(false);
+        setDiscoveryPending(false);
       }
     },
-    [intl, resetForm],
+    [intl, isEditMode, resetForm],
   );
 
   const handleSubmit = useCallback(
@@ -993,6 +1010,7 @@ export function useMCPServerForm(
     isValid,
     isSubmitting,
     oauthPending,
+    discoveryPending,
     oauthNotification,
     clearOAuthNotification,
     fetchToolsNotification,

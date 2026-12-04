@@ -460,6 +460,7 @@
   "mcpServer.oauthValidation.genericTest": "Run custom connection test",
   "mcpServer.oauthValidation.providerError": "{guidance} Provider message: {description}",
   "mcpServer.oauthValidation.actionLabel": "{action} {name}",
+  "mcpServer.form.discovery.pending": "Discovering tools, resources, and prompts…",
   "mcpServer.form.discovery.success": "Tools, resources, and prompts refreshed.",
   "mcpServer.form.discovery.failure": "Failed to fetch tools, resources, and prompts from the MCP server.",
   "mcpServer.form.discovery.failureReason": "Failed to fetch tools, resources, and prompts from the MCP server. Server message: {reason}"

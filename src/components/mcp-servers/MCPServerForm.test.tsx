@@ -141,6 +141,19 @@ describe("MCPServerForm", () => {
     window.history.pushState({}, "", "/app/servers");
   });
 
+  it.each([
+    { isSubmitting: true, oauthPending: false },
+    { isSubmitting: false, oauthPending: true },
+  ])("prevents closing the form while busy: %j", async (busy) => {
+    mockHookActive = true;
+    mockHookReturnValue = busy;
+    renderWithRouter(<MCPServerForm {...defaultProps} />);
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    expect(cancel).toBeDisabled();
+    await userEvent.click(cancel);
+    expect(defaultProps.onToggle).not.toHaveBeenCalled();
+  });
+
   describe("Rendering", () => {
     it("should not render when isOpen is false", () => {
       renderWithRouter(<MCPServerForm isOpen={false} onToggle={defaultProps.onToggle} />);
@@ -990,6 +1003,16 @@ describe("MCPServerForm", () => {
           screen.queryByText("Expose MCP tools, resources, and prompts"),
         ).not.toBeInTheDocument();
         expect(requests).toEqual({ tools: 0, resources: 0, prompts: 0 });
+        expect(screen.getByRole("status")).toHaveTextContent(
+          "Discovering tools, resources, and prompts…",
+        );
+        expect(
+          screen.queryByText("Waiting for OAuth authorization in the popup window…"),
+        ).not.toBeInTheDocument();
+        const cancel = screen.getByRole("button", { name: "Cancel" });
+        expect(cancel).toBeDisabled();
+        await userEvent.click(cancel);
+        expect(defaultProps.onToggle).not.toHaveBeenCalled();
         await act(async () => {
           completeDiscovery({ success: true, message: "Untranslated backend success" });
         });
