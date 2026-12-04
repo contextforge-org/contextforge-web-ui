@@ -41,14 +41,14 @@ describe("A2aRuntimeCard", () => {
     expect(screen.getByText("94.2%")).toBeInTheDocument();
   });
 
-  it("shows a healthy status when at least one agent is active", () => {
+  it("shows an active status when some agents are enabled", () => {
     mockUseA2aMetrics.mockReturnValue(state());
     renderWithProviders(<A2aRuntimeCard />);
 
-    expect(screen.getByText("Healthy")).toBeInTheDocument();
+    expect(screen.getByText("Active")).toBeInTheDocument();
   });
 
-  it("shows no active agents when every agent is disabled", () => {
+  it("shows a disabled status when every agent is disabled", () => {
     mockUseA2aMetrics.mockReturnValue(
       state({
         metrics: {
@@ -62,14 +62,14 @@ describe("A2aRuntimeCard", () => {
     );
     renderWithProviders(<A2aRuntimeCard />);
 
-    expect(screen.getByText("No active agents")).toBeInTheDocument();
+    expect(screen.getByText("Disabled")).toBeInTheDocument();
   });
 
   it("omits the status while loading", () => {
-    mockUseA2aMetrics.mockReturnValue(state({ status: "loading", metrics: undefined }));
+    mockUseA2aMetrics.mockReturnValue(state({ status: "loading" }));
     renderWithProviders(<A2aRuntimeCard />);
 
-    expect(screen.queryByText("Healthy")).not.toBeInTheDocument();
+    expect(screen.queryByText("Active")).not.toBeInTheDocument();
   });
 
   it("renders the response time as a duration, converted from seconds", () => {
