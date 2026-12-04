@@ -272,7 +272,7 @@ describe("serversApi", () => {
         expect(popup.close).not.toHaveBeenCalled();
         await vi.advanceTimersByTimeAsync(1);
         await result;
-        expect(popup.close).toHaveBeenCalledOnce();
+        expect(popup.close).not.toHaveBeenCalled();
         expect(closeChannel).toHaveBeenCalledOnce();
         expect(removeListener).toHaveBeenCalledWith("message", expect.any(Function));
         expect(mockFetch.mock.calls[0][1].signal.aborted).toBe(true);
@@ -664,6 +664,20 @@ describe("serversApi", () => {
       afterEach(() => {
         vi.useRealTimers();
         vi.unstubAllGlobals();
+      });
+
+      it("retains the token-check fallback without AbortSignal.any or AbortSignal.timeout", async () => {
+        vi.stubGlobal("AbortSignal", {});
+        let stamp: Stamp = { authorized: false, updated_at: null };
+        serve(() => stamp);
+        const { popup, promise } = start();
+        await vi.advanceTimersByTimeAsync(0);
+        (popup as { closed: boolean }).closed = true;
+        await vi.advanceTimersByTimeAsync(1000);
+        stamp = { authorized: true, updated_at: "2026-12-04T11:00:00" };
+        await vi.advanceTimersByTimeAsync(4000);
+        await expect(promise).resolves.toMatchObject({ status: "success" });
+        expect(vi.getTimerCount()).toBe(0);
       });
 
       it("resolves when the popup reads as closed but the token was issued meanwhile", async () => {

@@ -407,7 +407,7 @@
   "mcpServer.testConnection.virtualServer.failureCopy.default": "Verifique as credenciais enviadas e se o servidor virtual está habilitado.",
   "mcpServer.oauth.failureTitle": "Falha na autorização OAuth de {name}",
   "mcpServer.oauth.tryAgain": "Tentar novamente",
-  "mcpServer.oauth.timeout": "A autorização excedeu o tempo limite. Tente novamente para abrir uma nova janela de autorização.",
+  "mcpServer.oauth.timeout": "A autorização excedeu o tempo limite. Se você ainda estiver entrando, conclua na janela de autorização e atualize esta página. Caso contrário, tente novamente.",
   "mcpServer.oauth.dismiss": "Dispensar",
   "mcpServer.components.refresh": "Atualizar componentes",
   "mcpServer.components.refreshing": "Atualizando componentes…",
