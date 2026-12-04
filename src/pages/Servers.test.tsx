@@ -1869,6 +1869,49 @@ describe("Servers", () => {
       );
     });
 
+    it("releases authorization before stalled discovery and ignores the superseded refresh", async () => {
+      const user = userEvent.setup();
+      const { authorize, discover } = setupOAuth();
+      let firstSignal!: AbortSignal;
+      let cancelRetry!: () => void;
+      let finishDiscovery!: () => void;
+      authorize
+        .mockImplementationOnce(async (_id, _popup, signal) => {
+          firstSignal = signal!;
+          return { type: "oauth_callback", status: "success" };
+        })
+        .mockImplementationOnce(
+          () =>
+            new Promise((_, reject) => {
+              cancelRetry = () => reject(new OAuthCancelledError());
+            }),
+        );
+      discover.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishDiscovery = () => resolve({ success: true, message: "Discovered" });
+          }),
+      );
+      renderWithRouter(<Servers />);
+      const button = await screen.findByRole("button", { name: "Authorize Test Server 0" });
+      await user.click(button);
+      await waitFor(() => expect(discover).toHaveBeenCalledOnce());
+      await waitFor(() => expect(button).toBeEnabled());
+      await user.click(button);
+      expect(authorize).toHaveBeenCalledTimes(2);
+      expect(firstSignal.aborted).toBe(true);
+      const detailReads = () =>
+        vi.mocked(api.get).mock.calls.filter(([path]) => path === "/v1/mcp-servers/server-0")
+          .length;
+      const readsBeforeCompletion = detailReads();
+      await act(async () => finishDiscovery());
+      expect(detailReads()).toBe(readsBeforeCompletion);
+      expect(button).toBeDisabled();
+      await act(async () => cancelRetry());
+      expect(button).toBeEnabled();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
     it("releases a timed-out attempt and retries from the existing failure dialog", async () => {
       const user = userEvent.setup();
       const { authorize, discover } = setupOAuth();
@@ -1889,7 +1932,7 @@ describe("Servers", () => {
       });
       expect(
         within(dialog).getByText(
-          "Authorization timed out. Try again to open a new authorization window.",
+          "Authorization timed out. If you are still signing in, finish in the authorization window and refresh this page. Otherwise, try again.",
         ),
       ).toBeVisible();
       expect(button).toBeEnabled();

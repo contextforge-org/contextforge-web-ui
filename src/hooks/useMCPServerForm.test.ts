@@ -2,6 +2,9 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { createElement, type ReactNode } from "react";
 import { toast } from "sonner";
 import { I18nProvider } from "@/i18n";
+import en from "@/i18n/locales/en-US/mcpServer.json";
+import es from "@/i18n/locales/es-ES/mcpServer.json";
+import pt from "@/i18n/locales/pt-BR/mcpServer.json";
 import {
   renderHook as renderHookWithoutIntl,
   act,
@@ -12,6 +15,7 @@ import { http, HttpResponse } from "msw";
 import { server } from "@/test/mocks/server";
 import {
   OAuthAuthorizationError,
+  OAuthTimeoutError,
   OAuthCancelledError,
   OAuthPopupBlockedError,
   serversApi,
@@ -1406,6 +1410,46 @@ describe("useMCPServerForm", () => {
         expect(typeof result.current.clearOAuthNotification).toBe("function");
       });
 
+      it.each([
+        ["en-US", en],
+        ["es-ES", es],
+        ["pt-BR", pt],
+      ] as const)(
+        "localizes an OAuth timeout in %s and leaves the saved form retryable",
+        async (locale, messages) => {
+          localStorage.setItem("user-locale", locale);
+          server.use(
+            http.post("/api/v1/mcp-servers", () => HttpResponse.json({ id: "timeout-gateway" })),
+          );
+          const authorize = vi
+            .spyOn(serversApi, "triggerOAuthAuthorization")
+            .mockRejectedValue(new OAuthTimeoutError());
+          const onSuccess = vi.fn();
+          const { result } = renderHook(() => useMCPServerForm());
+          act(() => {
+            result.current.setName("Timeout server");
+            result.current.setUrl("https://example.com/mcp");
+            result.current.setAuthType("oauth");
+            result.current.setOAuthRedirectUri("https://app.example.com/oauth/callback");
+          });
+          const event = { preventDefault: vi.fn() } as unknown as React.FormEvent<HTMLFormElement>;
+          await act(async () => {
+            await result.current.handleSubmit(event, onSuccess);
+          });
+          await waitFor(() => expect(result.current.oauthPending).toBe(false));
+          expect(result.current.oauthNotification).toEqual({
+            type: "error",
+            message: messages["mcpServer.oauth.timeout"],
+          });
+          expect(onSuccess).not.toHaveBeenCalled();
+          await act(async () => {
+            await result.current.handleSubmit(event, onSuccess);
+          });
+          expect(authorize).toHaveBeenCalledTimes(2);
+          expect(authorize).toHaveBeenLastCalledWith("timeout-gateway");
+        },
+      );
+
       it("should trigger OAuth authorization after successful gateway creation with OAuth auth type", async () => {
         server.use(
           http.post("/api/v1/mcp-servers", () => {
@@ -2036,5 +2080,6 @@ describe("useMCPServerForm", () => {
 
 // Restore all spies after each test in this file
 afterEach(() => {
+  localStorage.removeItem("user-locale");
   vi.restoreAllMocks();
 });

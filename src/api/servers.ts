@@ -60,7 +60,7 @@ export class OAuthTimeoutError extends OAuthAuthorizationError {
   constructor() {
     super(
       "authorization_timeout",
-      "Authorization timed out. Try again to open a new authorization window.",
+      "Authorization timed out. If you are still signing in, finish in the authorization window and refresh this page. Otherwise, try again.",
     );
     this.name = "OAuthTimeoutError";
   }
@@ -107,15 +107,23 @@ async function readOAuthTokenStatus(
   id: string,
   signal: AbortSignal,
 ): Promise<OAuthUserTokenStatus | null> {
+  const read = new AbortController();
+  const timeout = setTimeout(() => read.abort(), OAUTH_STATUS_READ_TIMEOUT_MS);
+  const abort = () => {
+    clearTimeout(timeout);
+    read.abort();
+  };
+  if (signal.aborted) abort();
+  else signal.addEventListener("abort", abort, { once: true });
   try {
-    const { statuses } = await getOAuthStatuses(
-      [id],
-      AbortSignal.any([signal, AbortSignal.timeout(OAUTH_STATUS_READ_TIMEOUT_MS)]),
-    );
+    const { statuses } = await getOAuthStatuses([id], read.signal);
     const tokenStatus = statuses[id]?.user_token_status;
     return tokenStatus && tokenStatus.status !== "unknown" ? tokenStatus : null;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timeout);
+    signal.removeEventListener("abort", abort);
   }
 }
 
@@ -447,9 +455,9 @@ export const serversApi = {
           void settleAfterClose();
         }
       }, 1000);
-      // Covers a silent open popup and a stalled nonce request as well as navigation.
+      // Release the UI without interrupting an SSO/MFA flow still active in the popup.
       const authorizationTimeout = setTimeout(
-        () => settle(new OAuthTimeoutError(), true),
+        () => settle(new OAuthTimeoutError()),
         OAUTH_AUTHORIZATION_TIMEOUT_MS,
       );
       activeOAuthAttempts.set(validId, cancel);
