@@ -112,12 +112,16 @@ describe("EditAgentForm", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("shows the protocol binding, and does not offer HTTP+JSON as a new choice", () => {
-    renderForm(makeAgent({ protocolBinding: "jsonrpc" }));
+  it("shows the protocol binding as read-only, with a note on why it cannot change", async () => {
+    const { user } = renderForm(makeAgent({ protocolBinding: "jsonrpc" }));
 
-    expect(screen.getByRole("radio", { name: "JSON-RPC" })).toBeChecked();
-    expect(screen.getByRole("radio", { name: "HTTP+JSON" })).toBeDisabled();
-    expect(screen.getByText(/HTTP\+JSON is unavailable/)).toBeInTheDocument();
+    expect(screen.getByText("JSON-RPC")).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "JSON-RPC" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "HTTP+JSON" })).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: /More information about Protocol binding/ }),
+    );
+    expect(await screen.findByText("HTTP+JSON is not available")).toBeInTheDocument();
   });
 
   it("lets an agent already on HTTP+JSON switch to JSON-RPC and back", async () => {
@@ -125,7 +129,9 @@ describe("EditAgentForm", () => {
     const { user } = renderForm(agent);
 
     expect(screen.getByRole("radio", { name: "HTTP+JSON" })).toBeEnabled();
-    expect(screen.queryByText(/HTTP\+JSON is unavailable/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /More information about Protocol binding/ }),
+    ).not.toBeInTheDocument();
     await user.click(screen.getByRole("radio", { name: "JSON-RPC" }));
     await user.click(screen.getByRole("radio", { name: "HTTP+JSON" }));
     expect(screen.getByRole("radio", { name: "HTTP+JSON" })).toBeChecked();
@@ -140,8 +146,7 @@ describe("EditAgentForm", () => {
     const calls = mockUpdate(makeAgent({ protocolBinding: null }));
     const { user, onSaved } = renderForm(makeAgent({ protocolBinding: null }));
 
-    expect(screen.getByRole("radio", { name: "JSON-RPC" })).toBeChecked();
-    expect(screen.queryByRole("radio", { name: /Automatic/ })).not.toBeInTheDocument();
+    expect(screen.getByText("JSON-RPC")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(null));
@@ -161,7 +166,7 @@ describe("EditAgentForm", () => {
         endpointUrl: "https://agent.example.com/a2a/",
       }),
     );
-    expect(screen.getByRole("radio", { name: "JSON-RPC" })).toBeChecked();
+    expect(screen.getByText("JSON-RPC")).toBeInTheDocument();
   });
 
   it("lets an agent with no binding be set to JSON-RPC on purpose", async () => {
@@ -391,6 +396,11 @@ describe("EditAgentForm", () => {
       const { user, onSaved } = renderForm(agent);
 
       expect(screen.queryByRole("button", { name: "Replace token" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Change credentials" })).not.toBeInTheDocument();
+      expect(screen.getByText("Authentication type")).toBeInTheDocument();
+      expect(screen.getByText("OAuth2")).toBeInTheDocument();
+      expect(screen.queryByRole("radio", { name: "Bearer token" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("radio", { name: "None" })).not.toBeInTheDocument();
       const name = screen.getByPlaceholderText(NAME_PLACEHOLDER);
       await user.clear(name);
       await user.type(name, "Beta");

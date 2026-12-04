@@ -8,7 +8,7 @@ import { useEditAgentForm } from "@/hooks/useEditAgentForm";
 import type { A2AAgentRead } from "@/generated/types";
 import type { Agent } from "@/types/agent";
 import { AgentAuthFields, AUTH_TYPE_LABEL_IDS } from "./AgentAuthFields";
-import { FormActions, StepHeader, SubmitError, TextField } from "./agentFormParts";
+import { BindingLegend, FormActions, StepHeader, SubmitError, TextField } from "./agentFormParts";
 import { TagsAndDescriptionFields } from "./TagsAndDescriptionFields";
 import { VisibilityFields } from "./VisibilityFields";
 import {
@@ -122,44 +122,30 @@ export function EditAgentForm({ agent, onCancel, onSaved }: EditAgentFormProps) 
 
               <div className="flex flex-wrap gap-x-10 gap-y-4">
                 <fieldset className="space-y-2">
-                  <legend className="mb-2.5 text-sm font-medium text-foreground">
-                    {intl.formatMessage({ id: "agents.connect.manual.binding.label" })}
-                    <span className="text-destructive" aria-hidden="true">
-                      *
-                    </span>
-                  </legend>
-                  <RadioGroup
-                    value={form.protocolBinding}
-                    onValueChange={(value) => form.setProtocolBinding(value as ProtocolBinding)}
-                    aria-label={intl.formatMessage({ id: "agents.connect.manual.binding.label" })}
-                  >
-                    <div className="flex items-center gap-2">
-                      <RadioGroupItem value="jsonrpc" id="agent-edit-binding-jsonrpc" />
-                      <Label htmlFor="agent-edit-binding-jsonrpc" className="font-normal">
-                        {intl.formatMessage({ id: "agents.connect.manual.binding.jsonrpc" })}
-                      </Label>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <RadioGroupItem
-                        value="http_json"
-                        id="agent-edit-binding-http"
-                        disabled={httpJsonUnavailable}
-                        aria-describedby={
-                          httpJsonUnavailable ? "agent-edit-binding-http-note" : undefined
-                        }
-                      />
-                      <Label htmlFor="agent-edit-binding-http" className="font-normal">
-                        {intl.formatMessage({ id: "agents.connect.manual.binding.http" })}
-                      </Label>
-                    </div>
-                  </RadioGroup>
-                  {httpJsonUnavailable && (
-                    <p
-                      id="agent-edit-binding-http-note"
-                      className="max-w-xs text-xs text-muted-foreground"
-                    >
-                      {intl.formatMessage({ id: "agents.connect.manual.binding.httpUnavailable" })}
+                  <BindingLegend showNote={httpJsonUnavailable} />
+                  {httpJsonUnavailable ? (
+                    <p className="text-sm text-muted-foreground">
+                      {intl.formatMessage({ id: "agents.connect.manual.binding.jsonrpc" })}
                     </p>
+                  ) : (
+                    <RadioGroup
+                      value={form.protocolBinding}
+                      onValueChange={(value) => form.setProtocolBinding(value as ProtocolBinding)}
+                      aria-label={intl.formatMessage({ id: "agents.connect.manual.binding.label" })}
+                    >
+                      <div className="flex items-center gap-2">
+                        <RadioGroupItem value="jsonrpc" id="agent-edit-binding-jsonrpc" />
+                        <Label htmlFor="agent-edit-binding-jsonrpc" className="font-normal">
+                          {intl.formatMessage({ id: "agents.connect.manual.binding.jsonrpc" })}
+                        </Label>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <RadioGroupItem value="http_json" id="agent-edit-binding-http" />
+                        <Label htmlFor="agent-edit-binding-http" className="font-normal">
+                          {intl.formatMessage({ id: "agents.connect.manual.binding.http" })}
+                        </Label>
+                      </div>
+                    </RadioGroup>
                   )}
                 </fieldset>
 
@@ -247,14 +233,14 @@ export function EditAgentForm({ agent, onCancel, onSaved }: EditAgentFormProps) 
                 ) : (
                   <>
                     <p className="text-sm text-muted-foreground">
-                      {intl.formatMessage(
-                        { id: "agents.edit.auth.current" },
-                        {
-                          type: form.unknownAuthType
-                            ? form.unknownAuthType
-                            : intl.formatMessage({ id: AUTH_TYPE_LABEL_IDS[form.currentAuthType] }),
-                        },
-                      )}
+                      {form.unknownAuthType
+                        ? intl.formatMessage(
+                            { id: "agents.edit.auth.current" },
+                            { type: form.unknownAuthType },
+                          )
+                        : form.currentAuthType === "oauth"
+                          ? intl.formatMessage({ id: "agents.edit.auth.oauth" })
+                          : intl.formatMessage({ id: AUTH_TYPE_LABEL_IDS[form.currentAuthType] })}
                     </p>
                     {form.canChangeAuth && (
                       <Button

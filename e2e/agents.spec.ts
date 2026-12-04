@@ -1243,10 +1243,11 @@ test.describe("Agents page", () => {
       );
 
       await openEdit(page);
-      await expect(page.getByRole("radio", { name: "JSON-RPC" })).toBeChecked();
       await expect(page.getByRole("radio", { name: "A2A 1.0" })).toBeChecked();
 
-      await expect(page.getByRole("radio", { name: "HTTP+JSON" })).toBeDisabled();
+      // The binding is shown read-only, with no HTTP+JSON choice.
+      await expect(page.getByRole("radio", { name: "HTTP+JSON" })).toHaveCount(0);
+      await expect(page.getByRole("radio", { name: "JSON-RPC" })).toHaveCount(0);
       await page.getByRole("radio", { name: "A2A 0.3" }).click();
       await save(page).click();
 
