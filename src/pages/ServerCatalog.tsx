@@ -13,6 +13,7 @@ import { api, ApiError } from "@/api/client";
 import {
   OAuthAuthorizationError,
   OAuthCancelledError,
+  OAuthTimeoutError,
   OAuthPopupBlockedError,
   serversApi,
 } from "@/api/servers";
@@ -949,7 +950,7 @@ export function ServerCatalog() {
         if (discovered) openExposure(gatewayId, { flow });
         return true;
       } catch (error) {
-        authWindow.close();
+        if (!(error instanceof OAuthTimeoutError)) authWindow.close();
         if (flow !== foregroundFlow.current) return false;
         // Closing the popup is a deliberate user action, not a failure:
         // stay quiet so the form stays open for a retry (mirroring the MCP

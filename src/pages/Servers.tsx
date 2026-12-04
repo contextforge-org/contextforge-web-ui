@@ -67,6 +67,19 @@ export function Servers() {
   );
   const dialogAttempt = oauthDialogServerId ? oauthAttempts[oauthDialogServerId] : undefined;
   const pendingAuthorizationIds = useRef(new Set<string>());
+  const authorizationControllers = useRef(new Map<string, AbortController>());
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    const controllers = authorizationControllers.current;
+    const pending = pendingAuthorizationIds.current;
+    return () => {
+      mounted.current = false;
+      controllers.forEach((controller) => controller.abort());
+      controllers.clear();
+      pending.clear();
+    };
+  }, []);
   const pendingRefreshIds = useRef(new Set<string>());
   const refreshKinds = useRef(new Map<string, "oauth" | "manual">());
   const [componentRevisions, setComponentRevisions] = useState<Record<string, number>>({});
@@ -288,7 +301,7 @@ export function Servers() {
   );
 
   const discoverOAuthComponents = useCallback(
-    async (id: string) => {
+    async (id: string, signal?: AbortSignal) => {
       if (!canUpdateServer || pendingRefreshIds.current.has(id)) return;
       pendingRefreshIds.current.add(id);
       refreshKinds.current.set(id, "oauth");
@@ -296,27 +309,65 @@ export function Servers() {
       setComponentRefreshErrors((prev) => ({ ...prev, [id]: undefined }));
       try {
         const result = await serversApi.fetchToolsAfterOAuth(id);
+        if (signal?.aborted) return;
         if (result.success === false) throw new Error(result.message);
         setComponentRevisions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
       } catch (err) {
+        if (signal?.aborted) return;
         setComponentRefreshErrors((prev) => ({ ...prev, [id]: { reason: sanitizeError(err) } }));
       } finally {
         pendingRefreshIds.current.delete(id);
-        setRefreshingServerIds((prev) => {
-          const next = new Set(prev);
-          next.delete(id);
-          return next;
-        });
+        if (mounted.current)
+          setRefreshingServerIds((prev) => {
+            const next = new Set(prev);
+            next.delete(id);
+            return next;
+          });
       }
     },
     [canUpdateServer],
   );
 
+  // Follow-up discovery does not keep the authorization trigger in its loading state.
+  const refreshAuthorizedServer = useCallback(
+    async (id: string, controller: AbortController) => {
+      const isCurrentAttempt = () =>
+        !controller.signal.aborted && authorizationControllers.current.get(id) === controller;
+      try {
+        await Promise.allSettled([
+          reloadOAuthStatuses([id]),
+          discoverOAuthComponents(id, controller.signal),
+        ]);
+        if (!isCurrentAttempt()) return;
+        serversApi.invalidateGetCache(id);
+        const updated = await serversApi.get(id);
+        if (!isCurrentAttempt()) return;
+        patchServer(updated);
+        setDetailsServer((prev) => (prev?.id === id ? updated : prev));
+      } catch (err) {
+        if (isCurrentAttempt()) {
+          console.error("Failed to refresh server after authorization:", sanitizeError(err));
+        }
+      } finally {
+        if (authorizationControllers.current.get(id) === controller) {
+          authorizationControllers.current.delete(id);
+        }
+      }
+    },
+    [reloadOAuthStatuses, discoverOAuthComponents, patchServer, setDetailsServer],
+  );
+
   const handleAuthorize = useCallback(
     async (id: string) => {
       if (!canReadServers || pendingAuthorizationIds.current.has(id)) return;
-      resetValidation(id);
       pendingAuthorizationIds.current.add(id);
+      // A new authorization invalidates any older post-auth refresh for this server.
+      authorizationControllers.current.get(id)?.abort();
+      resetValidation(id);
+      const controller = new AbortController();
+      authorizationControllers.current.set(id, controller);
+      const isCurrentAttempt = () =>
+        !controller.signal.aborted && authorizationControllers.current.get(id) === controller;
       if (
         !document.activeElement?.closest('[role="dialog"]') ||
         !authorizationTriggers.current.has(id)
@@ -328,10 +379,15 @@ export function Servers() {
         });
       }
       setOAuthAttempts((prev) => ({ ...prev, [id]: { state: "pending" } }));
+      let authorized = false;
       try {
         // Keep this call before any await: window.open requires the click gesture.
-        await serversApi.triggerOAuthAuthorization(id);
+        await serversApi.triggerOAuthAuthorization(id, undefined, controller.signal);
+        if (!isCurrentAttempt()) return;
+        authorized = true;
+        setOAuthAttempts((prev) => ({ ...prev, [id]: { state: "succeeded" } }));
       } catch (err) {
+        if (!isCurrentAttempt()) return;
         if (!(err instanceof OAuthCancelledError)) setOAuthDialogServerId(id);
         let reason: string;
         if (err instanceof OAuthAuthorizationError) {
@@ -357,32 +413,15 @@ export function Servers() {
             };
           return next;
         });
-        return;
       } finally {
-        pendingAuthorizationIds.current.delete(id);
+        if (authorizationControllers.current.get(id) === controller) {
+          pendingAuthorizationIds.current.delete(id);
+          if (!authorized) authorizationControllers.current.delete(id);
+        }
       }
-      setOAuthAttempts((prev) => ({ ...prev, [id]: { state: "succeeded" } }));
-      await Promise.allSettled([reloadOAuthStatuses([id]), discoverOAuthComponents(id)]);
-      try {
-        serversApi.invalidateGetCache(id);
-        const updated = await serversApi.get(id);
-        patchServer(updated);
-        setDetailsServer((prev) => (prev?.id === id ? updated : prev));
-      } catch (err) {
-        console.error("Failed to refresh server after authorization:", sanitizeError(err));
-      }
+      if (authorized) void refreshAuthorizedServer(id, controller);
     },
-    [
-      canReadServers,
-      intl,
-      resetValidation,
-      reloadOAuthStatuses,
-      discoverOAuthComponents,
-      allServers,
-      panelServer,
-      patchServer,
-      setDetailsServer,
-    ],
+    [canReadServers, intl, resetValidation, refreshAuthorizedServer, allServers, panelServer],
   );
 
   const renderOAuthValidation = (

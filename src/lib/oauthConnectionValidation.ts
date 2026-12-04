@@ -60,6 +60,9 @@ export function oauthAuthorizationErrorMessage(
   intl: IntlShape,
   error: { errorCode?: string; description?: string },
 ): string {
+  if (error.errorCode === "authorization_timeout") {
+    return intl.formatMessage({ id: "mcpServer.oauth.timeout" });
+  }
   const guidance = oauthErrorMessage(intl, error.errorCode);
   return error.description && error.description !== guidance
     ? intl.formatMessage(

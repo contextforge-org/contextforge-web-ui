@@ -14,6 +14,7 @@ import { getOAuthStatuses, type OAuthTokenStatus } from "@/api/oauth";
 import {
   OAuthAuthorizationError,
   OAuthCancelledError,
+  OAuthTimeoutError,
   OAuthPopupBlockedError,
   serversApi,
 } from "@/api/servers";
@@ -21,6 +22,9 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type { CatalogListResponse, CatalogServer } from "@/generated/types";
 import { useGatewayExposureStatus } from "@/hooks/useGatewayExposureStatus";
 import { useQuery } from "@/hooks/useQuery";
+import en from "@/i18n/locales/en-US";
+import es from "@/i18n/locales/es-ES";
+import pt from "@/i18n/locales/pt-BR";
 import { I18nProvider } from "@/i18n";
 import { RouterProvider } from "@/router";
 import type { Team } from "@/types/team";
@@ -218,7 +222,10 @@ function renderWithRouter(ui: ReactElement, path = "/app/server-catalog") {
 }
 
 describe("ServerCatalog", () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    localStorage.removeItem("user-locale");
+    vi.restoreAllMocks();
+  });
   beforeEach(() => {
     window.history.replaceState({}, "", "/app/");
     mockUseQuery.mockImplementation((path) =>
@@ -1143,6 +1150,82 @@ describe("ServerCatalog", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Actions for GitHub" })).toHaveFocus(),
     );
+  });
+
+  it.each([
+    ["en-US", en],
+    ["es-ES", es],
+    ["pt-BR", pt],
+  ] as const)(
+    "localizes a catalog form timeout in %s without closing the active popup",
+    async (locale, messages) => {
+      localStorage.setItem("user-locale", locale);
+      const user = userEvent.setup();
+      const popup = { close: vi.fn() } as unknown as Window;
+      mockOpenOAuthAuthorizationPopup.mockReturnValue(popup);
+      mockTriggerOAuthAuthorization.mockRejectedValue(new OAuthTimeoutError());
+      renderWithRouter(<ServerCatalog />);
+      const add = messages["mcpServer.catalog.addServer"].replace("{name}", "GitHub");
+      await user.click(screen.getByRole("button", { name: add }));
+      const form = await screen.findByRole("form", { name: add });
+      for (const [label, value] of [
+        ["issuerUrlLabel", "https://github.com"],
+        ["scopesLabel", "repo"],
+        ["clientIdLabel", "github-client"],
+        ["clientSecretLabel", "github-secret"],
+        ["authorizationUrlLabel", "https://github.com/login/oauth/authorize"],
+        ["tokenUrlLabel", "https://github.com/login/oauth/access_token"],
+      ] as const) {
+        await user.type(
+          within(form).getByLabelText(messages[`mcpServer.auth.oauth.${label}`], { exact: false }),
+          value,
+        );
+      }
+      await user.click(within(form).getByRole("button", { name: messages["common.button.save"] }));
+      expect(await within(form).findByText(messages["mcpServer.oauth.timeout"])).toBeVisible();
+      expect(popup.close).not.toHaveBeenCalled();
+      expect(
+        within(form).getByRole("button", { name: messages["common.button.save"] }),
+      ).toBeEnabled();
+      expect(mockToggleEnabled).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["en-US", en],
+    ["es-ES", es],
+    ["pt-BR", pt],
+  ] as const)("localizes a catalog card timeout in %s", async (locale, messages) => {
+    localStorage.setItem("user-locale", locale);
+    const user = userEvent.setup();
+    mockUseQuery.mockReturnValue(
+      queryResult({
+        data: {
+          ...response,
+          servers: [{ ...oauthServer, is_registered: true, gateway_id: "gateway-github" }],
+          total: 1,
+        },
+      }),
+    );
+    mockGetOAuthStatuses.mockResolvedValue({
+      statuses: {
+        "gateway-github": {
+          oauth_enabled: true,
+          grant_type: "authorization_code",
+          user_token_status: { status: "missing", authorized: false },
+        },
+      },
+      failures: {},
+    });
+    mockTriggerOAuthAuthorization.mockRejectedValue(new OAuthTimeoutError());
+    renderWithRouter(<ServerCatalog />);
+    const button = await screen.findByRole("button", {
+      name: messages["mcpServer.status.authorizeTrigger"].replace("{name}", "GitHub"),
+    });
+    await user.click(button);
+    expect(await screen.findByText(messages["mcpServer.oauth.timeout"])).toBeVisible();
+    expect(button).toBeEnabled();
+    expect(mockToggleEnabled).not.toHaveBeenCalled();
   });
 
   it("shows localized guidance with the provider description", async () => {

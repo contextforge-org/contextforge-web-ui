@@ -1,7 +1,9 @@
 import { useState, useCallback, useMemo, useEffect, useRef, type FormEvent } from "react";
 import { z } from "zod";
 import { useQuery } from "@/hooks/useQuery";
-import { serversApi } from "@/api/servers";
+import { useIntl } from "react-intl";
+import { oauthAuthorizationErrorMessage } from "@/lib/oauthConnectionValidation";
+import { OAuthTimeoutError, serversApi } from "@/api/servers";
 import type { Visibility } from "@/types/server";
 import { parseApiError } from "@/lib/errorUtils";
 import { sanitizeError } from "@/utils/errors";
@@ -325,6 +327,7 @@ export function useMCPServerForm(
   gatewayId?: string,
   initialValues?: MCPServerFormInitialValues,
 ): UseMCPServerFormReturn {
+  const intl = useIntl();
   const [name, setName] = useState(initialState.name);
   const [url, setUrl] = useState(initialState.url);
   const [description, setDescription] = useState(initialState.description);
@@ -816,14 +819,19 @@ export function useMCPServerForm(
       } catch (oauthError) {
         setOAuthNotification({
           type: "error",
-          message: oauthError instanceof Error ? oauthError.message : "OAuth authorization failed.",
+          message:
+            oauthError instanceof OAuthTimeoutError
+              ? oauthAuthorizationErrorMessage(intl, oauthError)
+              : oauthError instanceof Error
+                ? oauthError.message
+                : "OAuth authorization failed.",
         });
         // Do not call onSuccess — leave the form open so the user can see the error.
       } finally {
         setOAuthPending(false);
       }
     },
-    [resetForm],
+    [intl, resetForm],
   );
 
   const handleSubmit = useCallback(
