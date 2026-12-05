@@ -725,7 +725,7 @@ describe("ConnectAgentForm", () => {
 
       await toAuthStep(user);
       expect(screen.queryByDisplayValue("X-API-Key")).not.toBeInTheDocument();
-      expect(screen.queryByPlaceholderText("Add header value...")).not.toBeInTheDocument();
+      expect(screen.queryByPlaceholderText("Add value...")).not.toBeInTheDocument();
       await user.type(screen.getByPlaceholderText("Add key from the agent provider"), "k-123");
       await user.click(screen.getByRole("button", { name: "Connect" }));
 
@@ -761,8 +761,8 @@ describe("ConnectAgentForm", () => {
       expect(
         screen.queryByPlaceholderText("Add key from the agent provider"),
       ).not.toBeInTheDocument();
-      await user.type(screen.getByPlaceholderText("e.g. X-API-Key..."), "X-Key");
-      await user.type(screen.getByPlaceholderText("Add header value..."), "k-123");
+      await user.type(screen.getByPlaceholderText("Add key..."), "X-Key");
+      await user.type(screen.getByPlaceholderText("Add value..."), "k-123");
       await user.click(screen.getByRole("button", { name: "Connect" }));
 
       await waitFor(() => expect(onCreated).toHaveBeenCalled());
@@ -1227,7 +1227,7 @@ describe("ConnectAgentForm", () => {
         expect(await screen.findByText("Enter the credentials the agent requires.")).toBeVisible();
         expect(created.count).toBe(0);
 
-        await user.type(screen.getByPlaceholderText("Paste bearer token..."), "s3cret");
+        await user.type(screen.getByPlaceholderText("Add token..."), "s3cret");
         await user.click(screen.getByRole("button", { name: "Connect" }));
 
         await waitFor(() => expect(onCreated).toHaveBeenCalled());
@@ -1260,8 +1260,8 @@ describe("ConnectAgentForm", () => {
         await openManual(user);
         await fillRequired(user);
         await user.click(screen.getByRole("radio", { name: "Custom headers" }));
-        await user.type(screen.getByPlaceholderText("e.g. X-API-Key..."), "X-API-Key");
-        await user.type(screen.getByPlaceholderText("Add header value..."), "k-123");
+        await user.type(screen.getByPlaceholderText("Add key..."), "X-API-Key");
+        await user.type(screen.getByPlaceholderText("Add value..."), "k-123");
         await user.click(screen.getByRole("button", { name: "Connect" }));
 
         await waitFor(() => expect(onCreated).toHaveBeenCalled());
@@ -1278,8 +1278,8 @@ describe("ConnectAgentForm", () => {
         await openManual(user);
         await fillRequired(user);
         await user.click(screen.getByRole("radio", { name: "Query parameter" }));
-        await user.type(screen.getByPlaceholderText("e.g. api_key..."), "api_key");
-        await user.type(screen.getByPlaceholderText("e.g. a1b2c3d4e5f6789..."), "k-123");
+        await user.type(screen.getByPlaceholderText("Add name..."), "api_key");
+        await user.type(screen.getByPlaceholderText("Add API key..."), "k-123");
         await user.click(screen.getByRole("button", { name: "Connect" }));
 
         await waitFor(() => expect(onCreated).toHaveBeenCalled());
@@ -1354,7 +1354,7 @@ describe("ConnectAgentForm", () => {
         await openManual(user);
         await fillRequired(user);
         await user.click(screen.getByRole("radio", { name: "Bearer token" }));
-        await user.type(screen.getByPlaceholderText("Paste bearer token..."), "s3cret");
+        await user.type(screen.getByPlaceholderText("Add token..."), "s3cret");
         await user.click(screen.getByRole("radio", { name: "None" }));
         await user.click(screen.getByRole("button", { name: "Connect" }));
 

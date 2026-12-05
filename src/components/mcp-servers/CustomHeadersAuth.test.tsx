@@ -87,7 +87,7 @@ describe("CustomHeadersAuth", () => {
   it("shows default placeholder when single header", () => {
     const headers = [makeHeader({ id: "h1" })];
     render(<CustomHeadersAuth headers={headers} onHeadersChange={vi.fn()} />);
-    expect(screen.getByPlaceholderText(/e\.g\. X-API-Key/i)).toBeTruthy();
+    expect(screen.getByPlaceholderText(/Add key/i)).toBeTruthy();
   });
 
   it("shows generic placeholder when multiple headers", () => {
@@ -100,7 +100,7 @@ describe("CustomHeadersAuth", () => {
   it("value input is type password", () => {
     const headers = [makeHeader({ id: "h1" })];
     render(<CustomHeadersAuth headers={headers} onHeadersChange={vi.fn()} />);
-    const valueInput = screen.getByPlaceholderText(/Add header value/i) as HTMLInputElement;
+    const valueInput = screen.getByPlaceholderText(/Add value/i) as HTMLInputElement;
     expect(valueInput.type).toBe("password");
   });
 
