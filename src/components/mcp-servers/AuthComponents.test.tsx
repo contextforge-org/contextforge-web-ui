@@ -88,7 +88,7 @@ describe("Auth Components", () => {
 
     it("renders the token input with password type", () => {
       render(<BearerTokenAuth token="my-secret" onTokenChange={vi.fn()} />); // pragma: allowlist secret
-      const input = screen.getByPlaceholderText(/Paste bearer token/i) as HTMLInputElement;
+      const input = screen.getByPlaceholderText(/Add token/i) as HTMLInputElement;
       expect(input.type).toBe("password");
       expect(input.value).toBe("my-secret");
     });
@@ -96,14 +96,14 @@ describe("Auth Components", () => {
     it("calls onTokenChange when token input changes", () => {
       const onTokenChange = vi.fn();
       render(<BearerTokenAuth token="" onTokenChange={onTokenChange} />);
-      const input = screen.getByPlaceholderText(/Paste bearer token/i);
+      const input = screen.getByPlaceholderText(/Add token/i);
       fireEvent.change(input, { target: { value: "abc123" } });
       expect(onTokenChange).toHaveBeenCalledWith("abc123");
     });
 
     it("renders with empty initial token", () => {
       render(<BearerTokenAuth token="" onTokenChange={vi.fn()} />);
-      const input = screen.getByPlaceholderText(/Paste bearer token/i) as HTMLInputElement;
+      const input = screen.getByPlaceholderText(/Add token/i) as HTMLInputElement;
       expect(input.value).toBe("");
     });
   });
@@ -118,8 +118,8 @@ describe("Auth Components", () => {
 
     it("renders the security warning", () => {
       render(<QueryParameterAuth {...defaultProps} />);
-      expect(screen.getByText(/Security Warning/i)).toBeTruthy();
       expect(screen.getByText(/proxy logs/i)).toBeTruthy();
+      expect(screen.getByText(/header-based authentication/i)).toBeTruthy();
     });
 
     it("renders the security warning as a warning callout", () => {
@@ -128,18 +128,17 @@ describe("Auth Components", () => {
       expect(callout).toHaveClass("bg-muted");
       expect(callout).toHaveTextContent(/proxy logs/i);
       expect(callout.querySelector("svg")).toHaveClass("text-warning");
-      expect(screen.getByText(/Security Warning/i)).toHaveClass("font-semibold");
     });
 
     it("renders query parameter name and API key fields", () => {
       render(<QueryParameterAuth {...defaultProps} />);
-      expect(screen.getByLabelText(/Query parameter name/i)).toBeTruthy();
+      expect(screen.getByLabelText(/Parameter name/i)).toBeTruthy();
       expect(screen.getByLabelText(/API key/i)).toBeTruthy();
     });
 
     it("shows current parameterName value", () => {
       render(<QueryParameterAuth {...defaultProps} parameterName="api_key" />);
-      const input = screen.getByLabelText(/Query parameter name/i) as HTMLInputElement;
+      const input = screen.getByLabelText(/Parameter name/i) as HTMLInputElement;
       expect(input.value).toBe("api_key");
     });
 
@@ -148,7 +147,7 @@ describe("Auth Components", () => {
       render(
         <QueryParameterAuth {...defaultProps} onParameterNameChange={onParameterNameChange} />,
       );
-      const input = screen.getByLabelText(/Query parameter name/i);
+      const input = screen.getByLabelText(/Parameter name/i);
       fireEvent.change(input, { target: { value: "token" } });
       expect(onParameterNameChange).toHaveBeenCalledWith("token");
     });
@@ -169,7 +168,7 @@ describe("Auth Components", () => {
 
     it("query param name input is type text", () => {
       render(<QueryParameterAuth {...defaultProps} />);
-      const input = screen.getByLabelText(/Query parameter name/i) as HTMLInputElement;
+      const input = screen.getByLabelText(/Parameter name/i) as HTMLInputElement;
       expect(input.type).toBe("text");
     });
 

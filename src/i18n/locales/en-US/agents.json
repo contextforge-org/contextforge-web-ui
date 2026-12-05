@@ -252,6 +252,7 @@
   "agents.edit.saving": "Saving…",
   "agents.edit.success": "Saved {name}.",
   "agents.edit.error.save": "The agent could not be saved.",
+  "agents.edit.binding.jsonrpcRecommended": "JSON-RPC is recommended. This cannot be changed back after saving changes.",
   "agents.edit.auth.current": "Uses {type}. The stored credential is not shown.",
   "agents.edit.auth.change": "Change credentials",
   "agents.edit.auth.oauth": "OAuth2",
