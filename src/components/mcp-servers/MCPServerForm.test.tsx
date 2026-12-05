@@ -425,7 +425,7 @@ describe("MCPServerForm", () => {
       expect(bearerRadio).toBeChecked();
 
       // Verify Bearer token field is displayed (use more specific selector)
-      const bearerInput = screen.getByPlaceholderText(/Paste bearer token/i);
+      const bearerInput = screen.getByPlaceholderText(/Add token/i);
       expect(bearerInput).toBeInTheDocument();
     });
 
@@ -466,11 +466,11 @@ describe("MCPServerForm", () => {
       expect(queryRadio).toBeChecked();
 
       // Verify Query parameter fields are displayed
-      expect(screen.getByLabelText(/Query parameter name/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/Parameter name/i)).toBeInTheDocument();
       expect(screen.getByLabelText(/API key/i)).toBeInTheDocument();
 
       // Verify security warning is displayed
-      expect(screen.getByText(/Security Warning:/i)).toBeInTheDocument();
+      expect(screen.getByText(/API keys in URLs will be visible/i)).toBeInTheDocument();
     });
 
     it("should switch between authentication types correctly", async () => {
@@ -533,7 +533,7 @@ describe("MCPServerForm", () => {
       // Test Bearer - should show token field
       const bearerRadio = screen.getByRole("radio", { name: /Bearer token/i });
       await user.click(bearerRadio);
-      expect(screen.getByPlaceholderText(/Paste bearer token/i)).toBeInTheDocument();
+      expect(screen.getByPlaceholderText(/Add token/i)).toBeInTheDocument();
 
       // Test Custom - should show add header button
       const customRadio = screen.getByRole("radio", { name: /Custom headers/i });
@@ -550,7 +550,7 @@ describe("MCPServerForm", () => {
       // Test Query Parameter - should show parameter name and API key fields
       const queryRadio = screen.getByRole("radio", { name: /Query parameter/i });
       await user.click(queryRadio);
-      expect(screen.getByLabelText(/Query parameter name/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/Parameter name/i)).toBeInTheDocument();
       expect(screen.getByLabelText(/API key/i)).toBeInTheDocument();
     });
 
@@ -769,23 +769,16 @@ describe("MCPServerForm", () => {
     });
 
     describe("Placeholder text", () => {
-      it("shows the descriptive placeholder for key when there is exactly one header", async () => {
-        const user = await renderWithCustomHeaders();
-        await addHeaders(user);
-        expect(screen.getByPlaceholderText("e.g. X-API-Key...")).toBeInTheDocument();
-      });
-
-      it("shows the generic key placeholder when there are multiple headers", async () => {
+      it("shows the key placeholder on every row", async () => {
         const user = await renderWithCustomHeaders();
         await addHeaders(user, 2);
-        expect(screen.getAllByPlaceholderText("Add header key...")).toHaveLength(2);
-        expect(screen.queryByPlaceholderText("e.g. X-API-Key...")).not.toBeInTheDocument();
+        expect(screen.getAllByPlaceholderText("Add key...")).toHaveLength(2);
       });
 
       it("shows the value placeholder on every row", async () => {
         const user = await renderWithCustomHeaders();
         await addHeaders(user, 2);
-        expect(screen.getAllByPlaceholderText("Add header value...")).toHaveLength(2);
+        expect(screen.getAllByPlaceholderText("Add value...")).toHaveLength(2);
       });
     });
 

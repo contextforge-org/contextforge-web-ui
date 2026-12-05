@@ -209,22 +209,22 @@ export function EditAgentForm({ agent, onCancel, onSaved }: EditAgentFormProps) 
                       values={form.auth}
                       onChange={form.patchAuthValues}
                       showFields={form.changingAuth}
-                    />
-                    {form.changingAuth ? (
-                      <>
-                        {form.errors.credentials && (
-                          <p role="alert" className="text-sm text-destructive">
-                            {form.errors.credentials}
-                          </p>
-                        )}
-                        <div className="flex justify-end">
-                          <Button type="button" variant="outline" size="sm" onClick={form.keepAuth}>
+                      action={
+                        form.changingAuth ? (
+                          <Button type="button" variant="ghost" size="xs" onClick={form.keepAuth}>
                             {intl.formatMessage({ id: "common.button.cancel" })}
                           </Button>
-                        </div>
-                      </>
+                        ) : undefined
+                      }
+                    />
+                    {form.changingAuth ? (
+                      form.errors.credentials && (
+                        <p role="alert" className="text-sm text-destructive">
+                          {form.errors.credentials}
+                        </p>
+                      )
                     ) : (
-                      <div className="flex flex-wrap items-center gap-3">
+                      <div className="flex flex-wrap items-center gap-3 pt-2.5">
                         <p className="text-sm text-muted-foreground">
                           {intl.formatMessage({
                             id: STORED_AUTH_MESSAGE_IDS[form.currentAuthType],
@@ -234,7 +234,7 @@ export function EditAgentForm({ agent, onCancel, onSaved }: EditAgentFormProps) 
                           <Button
                             type="button"
                             variant="outline"
-                            size="sm"
+                            size="xs"
                             onClick={() => form.startReplacing()}
                           >
                             {intl.formatMessage({
@@ -261,7 +261,7 @@ export function EditAgentForm({ agent, onCancel, onSaved }: EditAgentFormProps) 
                       <Button
                         type="button"
                         variant="outline"
-                        size="sm"
+                        size="xs"
                         onClick={() => form.startReplacing()}
                       >
                         {intl.formatMessage({ id: "agents.edit.auth.change" })}

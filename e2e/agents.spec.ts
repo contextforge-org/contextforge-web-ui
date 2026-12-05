@@ -616,7 +616,7 @@ test.describe("Agents page", () => {
       await page.getByRole("radio", { name: "A2A 0.3" }).click();
       // The radio is visually hidden; users click its tab label.
       await page.locator('label[for="agent-auth-bearer"]').click();
-      await page.getByPlaceholder("Paste bearer token...").fill("s3cret");
+      await page.getByPlaceholder("Add token...").fill("s3cret");
       await page.getByPlaceholder("Add a tag").fill("testing, echo");
       await page.getByPlaceholder("Add an optional description...").fill("Echoes text back");
       await page.getByRole("button", { name: "Connect" }).click();
@@ -1153,8 +1153,8 @@ test.describe("Agents page", () => {
         await openEdit(page);
         await page.getByRole("button", { name: "Replace token" }).click();
         await authTab(page, "authheaders").click();
-        await page.getByPlaceholder("e.g. X-API-Key...").fill("X-API-Key");
-        await page.getByPlaceholder("Add header value...").fill("new-key-value");
+        await page.getByPlaceholder("Add key...").fill("X-API-Key");
+        await page.getByPlaceholder("Add value...").fill("new-key-value");
         await save(page).click();
 
         await expect(toast(page, /Saved/)).toBeVisible();
@@ -1172,7 +1172,7 @@ test.describe("Agents page", () => {
         await openEdit(page);
         await page.getByRole("button", { name: "Replace token" }).click();
         await authTab(page, "bearer").click();
-        await page.getByPlaceholder("Paste bearer token...").fill("fresh-token");
+        await page.getByPlaceholder("Add token...").fill("fresh-token");
         await save(page).click();
 
         await expect(toast(page, /Saved/)).toBeVisible();
@@ -1209,7 +1209,7 @@ test.describe("Agents page", () => {
         await openEdit(page);
         await page.getByRole("button", { name: "Replace token" }).click();
         await authTab(page, "bearer").click();
-        await page.getByPlaceholder("Paste bearer token...").fill("typed-and-dropped");
+        await page.getByPlaceholder("Add token...").fill("typed-and-dropped");
         await page.getByRole("button", { name: "Cancel" }).first().click();
         await save(page).click();
 

@@ -1,12 +1,16 @@
 import { useIntl } from "react-intl";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 
 interface BasicAuthProps {
   username: string;
   password: string; // pragma: allowlist secret
   onUsernameChange: (value: string) => void;
   onPasswordChange: (value: string) => void;
+  /** Set the two fields side by side rather than stacked, where the form has the width. */
+  columns?: boolean;
+  className?: string;
 }
 
 export function BasicAuth({
@@ -14,11 +18,13 @@ export function BasicAuth({
   password,
   onUsernameChange,
   onPasswordChange,
+  columns = false,
+  className,
 }: BasicAuthProps) {
   const intl = useIntl();
 
   return (
-    <div className="space-y-4">
+    <div className={cn(columns ? "grid grid-cols-2 gap-4" : "space-y-4", className)}>
       <Field
         id="basic-auth-username"
         required
