@@ -284,6 +284,8 @@ export function ConnectAgentForm({ onCancel, onCreated }: ConnectAgentFormProps)
               {/* The card named no header or parameter, so the user has to. */}
               {form.authType === "authheaders" && !form.singleKey && (
                 <CustomHeadersAuth
+                  compact
+                  minHeaders={1}
                   headers={form.headers}
                   onHeadersChange={form.setHeaders}
                   maxHeaders={1}
