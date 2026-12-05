@@ -99,7 +99,14 @@ export function ManualAgentFields({ form }: { form: ConnectAgentFormState }) {
       case "bearer":
         return <BearerTokenAuth token={form.token} onTokenChange={form.setToken} />;
       case "authheaders":
-        return <CustomHeadersAuth headers={form.headers} onHeadersChange={form.setHeaders} />;
+        return (
+          <CustomHeadersAuth
+            compact
+            minHeaders={1}
+            headers={form.headers}
+            onHeadersChange={form.setHeaders}
+          />
+        );
       case "oauth":
         return <OAuthClientCredentialsFields form={form} />;
       case "query_param":

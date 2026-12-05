@@ -68,6 +68,8 @@ export function AgentAuthFields({
       case "authheaders":
         return (
           <CustomHeadersAuth
+            compact
+            minHeaders={1}
             headers={values.headers}
             onHeadersChange={(headers) => onChange({ headers })}
             action={action}
