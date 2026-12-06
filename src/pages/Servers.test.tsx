@@ -2189,7 +2189,14 @@ describe("Servers", () => {
         setupOAuth({ token });
         const raw =
           "No OAuth tokens found for user private@example.com at /oauth/authorize/internal-id";
-        vi.spyOn(serversApi, "refreshTools").mockResolvedValue({ success: false, error: raw });
+        vi.spyOn(serversApi, "refreshTools").mockResolvedValue({
+          gatewayId: "server-0",
+          mcpServerId: "server-0",
+          durationMs: 1,
+          refreshedAt: "2026-12-06T00:00:00Z",
+          success: false,
+          error: raw,
+        });
         renderWithRouter(<Servers />, "/app/servers?selected=server-0");
         await user.click(await screen.findByRole("tab", { name: "Components" }));
         await user.click(screen.getByRole("button", { name: "Refresh components" }));
@@ -2206,6 +2213,10 @@ describe("Servers", () => {
       const user = userEvent.setup();
       const { authorize } = setupOAuth();
       vi.spyOn(serversApi, "refreshTools").mockResolvedValue({
+        gatewayId: "server-0",
+        mcpServerId: "server-0",
+        durationMs: 1,
+        refreshedAt: "2026-12-06T00:00:00Z",
         success: false,
         error: "private@example.com /oauth/internal",
       });
@@ -2214,11 +2225,14 @@ describe("Servers", () => {
       await user.click(await screen.findByRole("menuitem", { name: /^Refresh$/i }));
       await waitFor(() => expect(mockToastError).toHaveBeenCalledOnce());
       const options = mockToastError.mock.calls[0][1];
+      if (!options?.action || typeof options.action !== "object" || !("onClick" in options.action))
+        throw new Error("Expected an authorization action");
       expect(options.description).toBe(
         "Authorize this server to see its tools, resources, and prompts.",
       );
       expect(options.action.label).toBe("Authorize");
-      await act(async () => options.action.onClick());
+      const action = options.action;
+      await act(async () => action.onClick({} as never));
       expect(authorize).toHaveBeenCalledWith("server-0");
     });
 
@@ -2228,6 +2242,10 @@ describe("Servers", () => {
         const user = userEvent.setup();
         setupOAuth({ token });
         vi.spyOn(serversApi, "refreshTools").mockResolvedValue({
+          gatewayId: "server-0",
+          mcpServerId: "server-0",
+          durationMs: 1,
+          refreshedAt: "2026-12-06T00:00:00Z",
           success: false,
           error: "Connection refused",
         });
@@ -2235,7 +2253,7 @@ describe("Servers", () => {
         await user.click(await screen.findByRole("button", { name: "Actions for Test Server 0" }));
         await user.click(await screen.findByRole("menuitem", { name: /^Refresh$/i }));
         await waitFor(() => expect(mockToastError).toHaveBeenCalledOnce());
-        expect(mockToastError.mock.calls[0][1].description).toBe("Connection refused");
+        expect(mockToastError.mock.calls[0][1]?.description).toBe("Connection refused");
       },
     );
 
