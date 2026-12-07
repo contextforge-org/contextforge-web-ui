@@ -8,12 +8,13 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { SegmentedRadio } from "@/components/ui/segmented-radio";
 import type { ConnectAgentFormState } from "@/hooks/useConnectAgentForm";
 import { VisibilityFields } from "./VisibilityFields";
-import { TextField } from "./agentFormParts";
+import { BindingLegend, TextField } from "./agentFormParts";
 import { TagsAndDescriptionFields } from "./TagsAndDescriptionFields";
 import {
   AGENT_AUTH_TYPES,
   PROTOCOL_VERSIONS,
   type AgentAuthType,
+  type ProtocolBinding,
   type ProtocolVersion,
 } from "./manualAgent";
 
@@ -80,6 +81,9 @@ function OAuthClientCredentialsFields({ form }: { form: ConnectAgentFormState })
 /** The fields for registering an agent that publishes no Agent Card. */
 export function ManualAgentFields({ form }: { form: ConnectAgentFormState }) {
   const intl = useIntl();
+  // The gateway sends HTTP+JSON agents its own envelope, not the A2A one, so it is not offered
+  // as a new choice. An agent already on it keeps it shown and selectable.
+  const httpJsonUnavailable = form.protocolBinding !== "http_json";
 
   const renderAuth = () => {
     switch (form.manualAuthType) {
@@ -154,29 +158,25 @@ export function ManualAgentFields({ form }: { form: ConnectAgentFormState }) {
 
       <div className="flex flex-wrap gap-x-10 gap-y-4">
         <fieldset className="space-y-2">
-          <legend className="mb-2.5 text-sm font-medium text-foreground">
-            {intl.formatMessage({ id: "agents.connect.manual.binding.label" })}
-            <span className="text-destructive" aria-hidden="true">
-              *
-            </span>
-          </legend>
+          <BindingLegend showNote={httpJsonUnavailable} />
           <RadioGroup
-            value="JSONRPC"
+            value={form.protocolBinding}
+            onValueChange={(value) => form.setProtocolBinding(value as ProtocolBinding)}
             aria-label={intl.formatMessage({ id: "agents.connect.manual.binding.label" })}
           >
             <div className="flex items-center gap-2">
-              <RadioGroupItem value="JSONRPC" id="agent-binding-jsonrpc" />
+              <RadioGroupItem value="jsonrpc" id="agent-binding-jsonrpc" />
               <Label htmlFor="agent-binding-jsonrpc" className="font-normal">
                 {intl.formatMessage({ id: "agents.connect.manual.binding.jsonrpc" })}
               </Label>
             </div>
             <div className="flex items-center gap-2">
-              {/* TODO(IBM/mcp-context-forge#7383): disabled because the API stores no protocol
-                  binding yet, so a selection would be dropped on save. Enable this option, send
-                  `protocol_binding` ("jsonrpc" | "http_json") and drop the note below once that
-                  column exists in the generated client. */}
-              <RadioGroupItem value="HTTP+JSON" id="agent-binding-http" disabled />
-              <Label htmlFor="agent-binding-http" className="font-normal text-muted-foreground">
+              <RadioGroupItem
+                value="http_json"
+                id="agent-binding-http"
+                disabled={httpJsonUnavailable}
+              />
+              <Label htmlFor="agent-binding-http" className="font-normal">
                 {intl.formatMessage({ id: "agents.connect.manual.binding.http" })}
               </Label>
             </div>
@@ -205,12 +205,6 @@ export function ManualAgentFields({ form }: { form: ConnectAgentFormState }) {
             ))}
           </RadioGroup>
         </fieldset>
-
-        {/* TODO(IBM/mcp-context-forge#7383): temporary note. Remove it, and the
-            `agents.connect.manual.binding.httpUnsupported` strings, once HTTP+JSON can be saved. */}
-        <p className="w-full text-xs text-muted-foreground">
-          {intl.formatMessage({ id: "agents.connect.manual.binding.httpUnsupported" })}
-        </p>
       </div>
 
       <SegmentedRadio
