@@ -12,6 +12,7 @@ import type {
 import type { Visibility } from "@/types/server";
 import type { FetchCardResult } from "@/types/agentCard";
 import type { AgentSkill } from "@/components/agents/agentSkills";
+import type { AgentTask, AgentTaskListResponse } from "@/types/agentTask";
 
 /**
  * Validates an agent ID to prevent path traversal and injection attacks
@@ -102,6 +103,34 @@ export const agentsApi = {
    */
   updateSkills: (id: string, skills: AgentSkill[]): Promise<A2AAgentRead> => {
     return api.put(`/v1/a2a/${validateAgentId(id)}`, { skills });
+  },
+
+  /**
+   * One page of an agent's tasks, newest first as the gateway orders them. `pageToken` is
+   * the previous page's `nextPageToken`; an empty `nextPageToken` in the reply marks the last page.
+   */
+  listTasks: (
+    id: string,
+    params: { pageToken?: string; pageSize?: number; signal?: AbortSignal } = {},
+  ): Promise<AgentTaskListResponse> => {
+    const search = new URLSearchParams();
+    if (params.pageSize) search.set("pageSize", String(params.pageSize));
+    if (params.pageToken) search.set("pageToken", params.pageToken);
+    const query = search.toString();
+    return api.get(
+      `/v1/a2a/${validateAgentId(id)}/tasks${query ? `?${query}` : ""}`,
+      undefined,
+      params.signal,
+    );
+  },
+
+  /**
+   * Cancel a task in the gateway's store. The agent is not told and keeps working. A task
+   * already in a terminal state comes back unchanged with 200, so callers check the state
+   * in the reply rather than the status code.
+   */
+  cancelTask: (id: string, taskId: string): Promise<AgentTask> => {
+    return api.post(`/v1/a2a/${validateAgentId(id)}/tasks/${encodeURIComponent(taskId)}/cancel`);
   },
 
   /** Read one agent as the gateway holds it now. */
