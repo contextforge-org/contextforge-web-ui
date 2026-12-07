@@ -63,6 +63,7 @@ export function MCPServerForm({ isOpen, onToggle, serverId, onSuccess }: MCPServ
     isValid,
     isSubmitting,
     oauthPending,
+    discoveryPending,
     oauthNotification,
     clearOAuthNotification,
     fetchToolsNotification,
@@ -176,8 +177,6 @@ export function MCPServerForm({ isOpen, onToggle, serverId, onSuccess }: MCPServ
         gatewayName={createdGateway.name}
         visibility={visibility}
         teamId={teamId}
-        oauthNotification={oauthNotification}
-        clearOAuthNotification={clearOAuthNotification}
         fetchToolsNotification={fetchToolsNotification}
         clearFetchToolsNotification={clearFetchToolsNotification}
       />
@@ -438,7 +437,11 @@ export function MCPServerForm({ isOpen, onToggle, serverId, onSuccess }: MCPServ
                   className="rounded-md border border-blue-200 bg-blue-50 p-3 dark:border-blue-900/50 dark:bg-blue-950/50"
                 >
                   <p className="text-sm text-blue-700 dark:text-blue-300">
-                    {intl.formatMessage({ id: "mcpServer.form.oauthPending" })}
+                    {intl.formatMessage({
+                      id: discoveryPending
+                        ? "mcpServer.form.discovery.pending"
+                        : "mcpServer.form.oauthPending",
+                    })}
                   </p>
                 </div>
               )}
@@ -466,6 +469,7 @@ export function MCPServerForm({ isOpen, onToggle, serverId, onSuccess }: MCPServ
                   type="button"
                   variant="ghost"
                   onClick={() => handleCancel()}
+                  disabled={isSubmitting || oauthPending}
                   className="h-10 rounded-md px-3 text-sm font-medium text-neutral-700 hover:bg-neutral-100 hover:text-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
                 >
                   {intl.formatMessage({ id: "common.button.cancel" })}
@@ -478,11 +482,13 @@ export function MCPServerForm({ isOpen, onToggle, serverId, onSuccess }: MCPServ
                   {intl.formatMessage({
                     id: isSubmitting
                       ? "mcpServer.form.connecting"
-                      : oauthPending
-                        ? "mcpServer.form.waitingOAuth"
-                        : serverId
-                          ? "mcpServer.form.saveChanges"
-                          : "mcpServer.form.connectServer",
+                      : discoveryPending
+                        ? "mcpServer.form.discovery.pending"
+                        : oauthPending
+                          ? "mcpServer.form.waitingOAuth"
+                          : serverId
+                            ? "mcpServer.form.saveChanges"
+                            : "mcpServer.form.connectServer",
                   })}
                 </Button>
               </div>

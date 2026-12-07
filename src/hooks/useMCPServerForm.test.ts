@@ -1,9 +1,32 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { renderHook, act, waitFor } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
+import { toast } from "sonner";
+import { I18nProvider } from "@/i18n";
+import {
+  renderHook as renderHookWithoutIntl,
+  act,
+  waitFor,
+  type RenderHookOptions,
+} from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/mocks/server";
-import { serversApi } from "@/api/servers";
+import {
+  OAuthAuthorizationError,
+  OAuthCancelledError,
+  OAuthPopupBlockedError,
+  serversApi,
+} from "@/api/servers";
 import { useMCPServerForm, type MCPServerFormInitialValues } from "./useMCPServerForm";
+
+function renderHook<Result, Props>(
+  callback: (props: Props) => Result,
+  options?: RenderHookOptions<Props>,
+) {
+  return renderHookWithoutIntl(callback, {
+    wrapper: ({ children }: { children: ReactNode }) => createElement(I18nProvider, null, children),
+    ...options,
+  });
+}
 
 describe("useMCPServerForm", () => {
   describe("Initial State", () => {
@@ -1173,6 +1196,203 @@ describe("useMCPServerForm", () => {
     });
 
     describe("OAuth Authorization Flow", () => {
+      const submitEvent = {
+        preventDefault: vi.fn(),
+      } as unknown as React.FormEvent<HTMLFormElement>;
+
+      async function prepareOAuthForm(gatewayId?: string) {
+        server.use(
+          http.post("/api/v1/mcp-servers", () => HttpResponse.json({ id: "oauth-test" })),
+          http.get("/api/v1/mcp-servers/oauth-test", () =>
+            HttpResponse.json({
+              id: "oauth-test",
+              name: "OAuth test",
+              url: "https://example.com",
+              authType: "oauth",
+            }),
+          ),
+          http.put("/api/v1/mcp-servers/oauth-test", () => HttpResponse.json({ id: "oauth-test" })),
+        );
+        const hook = renderHook(() => useMCPServerForm(gatewayId));
+        if (gatewayId) await waitFor(() => expect(hook.result.current.name).toBe("OAuth test"));
+        act(() => {
+          hook.result.current.setName("OAuth test");
+          hook.result.current.setUrl("https://example.com");
+          hook.result.current.setAuthType("oauth");
+          hook.result.current.setOAuthRedirectUri("https://app.example.com/oauth/callback");
+        });
+        return hook;
+      }
+
+      it.each([undefined, "oauth-test"])(
+        "silently cancels and preserves the form (gateway %s)",
+        async (gatewayId) => {
+          vi.spyOn(serversApi, "triggerOAuthAuthorization").mockRejectedValue(
+            new OAuthCancelledError(),
+          );
+          const activate = vi.spyOn(serversApi, "toggleEnabled");
+          const discover = vi.spyOn(serversApi, "fetchToolsAfterOAuth");
+          const { result } = await prepareOAuthForm(gatewayId);
+          const onSuccess = vi.fn();
+          await act(async () => {
+            await result.current.handleSubmit(submitEvent, onSuccess);
+          });
+          expect(result.current.oauthNotification).toBeNull();
+          expect(result.current.fetchToolsNotification).toBeNull();
+          expect(result.current.oauthPending).toBe(false);
+          expect(result.current.name).toBe("OAuth test");
+          expect(onSuccess).not.toHaveBeenCalled();
+          expect(activate).not.toHaveBeenCalled();
+          expect(discover).not.toHaveBeenCalled();
+        },
+      );
+
+      it("clears a prior error when a retry is cancelled and reuses the saved gateway", async () => {
+        const authorize = vi
+          .spyOn(serversApi, "triggerOAuthAuthorization")
+          .mockRejectedValueOnce(new OAuthAuthorizationError("access_denied", "Scope denied"))
+          .mockRejectedValueOnce(new OAuthCancelledError());
+        const { result } = await prepareOAuthForm();
+        let creates = 0;
+        server.use(
+          http.post("/api/v1/mcp-servers", () => {
+            creates++;
+            return HttpResponse.json({ id: "oauth-test" });
+          }),
+        );
+        await act(async () => {
+          await result.current.handleSubmit(submitEvent);
+        });
+        expect(result.current.oauthNotification?.message).toContain("Scope denied");
+        await act(async () => {
+          await result.current.handleSubmit(submitEvent);
+        });
+        expect(result.current.oauthNotification).toBeNull();
+        expect(creates).toBe(1);
+        expect(authorize).toHaveBeenNthCalledWith(2, "oauth-test");
+      });
+
+      it.each([
+        [
+          new OAuthAuthorizationError("access_denied", "Provider denied scope"),
+          "Provider message: Provider denied scope",
+        ],
+        [
+          new OAuthAuthorizationError("unknown"),
+          "OAuth connection failed. Check the configuration and try again.",
+        ],
+        [new OAuthPopupBlockedError(), "Allow pop-ups for this site"],
+        [
+          new Error("Untranslated implementation detail"),
+          "OAuth authorization could not be completed. Try again.",
+        ],
+      ])("localizes authorization failure %s", async (error, message) => {
+        vi.spyOn(serversApi, "triggerOAuthAuthorization").mockRejectedValue(error);
+        const { result } = await prepareOAuthForm();
+        const onSuccess = vi.fn();
+        await act(async () => {
+          await result.current.handleSubmit(submitEvent, onSuccess);
+        });
+        expect(result.current.oauthNotification?.message).toContain(message);
+        expect(result.current.oauthPending).toBe(false);
+        expect(onSuccess).not.toHaveBeenCalled();
+      });
+
+      it("uses the selected locale for unexpected OAuth errors", async () => {
+        const previousLocale = localStorage.getItem("user-locale");
+        localStorage.setItem("user-locale", "es-ES");
+        try {
+          vi.spyOn(serversApi, "triggerOAuthAuthorization").mockRejectedValue(
+            new Error("Raw error"),
+          );
+          const { result } = await prepareOAuthForm();
+          await act(async () => {
+            await result.current.handleSubmit(submitEvent);
+          });
+          expect(result.current.oauthNotification?.message).toBe(
+            "No se pudo completar la autorización OAuth. Inténtalo de nuevo.",
+          );
+        } finally {
+          if (previousLocale) localStorage.setItem("user-locale", previousLocale);
+          else localStorage.removeItem("user-locale");
+        }
+      });
+
+      it.each(
+        [undefined, "oauth-test"].flatMap((gatewayId) =>
+          ["success", "failure", "blank", "rejection", "server-rejection"].map((outcome) => ({
+            gatewayId,
+            outcome,
+          })),
+        ),
+      )(
+        "waits for discovery then advances on $outcome (gateway $gatewayId)",
+        async ({ gatewayId, outcome }) => {
+          const showError = vi.spyOn(toast, "error");
+          vi.spyOn(serversApi, "triggerOAuthAuthorization").mockResolvedValue({
+            type: "oauth_callback",
+            status: "success",
+          });
+          vi.spyOn(serversApi, "toggleEnabled").mockResolvedValue({ status: "ok", message: "" });
+          let resolve!: (value: { success: boolean; message: string }) => void;
+          let reject!: (reason: unknown) => void;
+          const discover = vi.spyOn(serversApi, "fetchToolsAfterOAuth").mockReturnValue(
+            new Promise((res, rej) => {
+              resolve = res;
+              reject = rej;
+            }),
+          );
+          const { result, unmount } = await prepareOAuthForm(gatewayId);
+          const onSuccess = vi.fn(() => {
+            if (gatewayId) unmount();
+          });
+          let submission!: Promise<void>;
+          act(() => {
+            submission = result.current.handleSubmit(submitEvent, onSuccess);
+          });
+          await waitFor(() => expect(discover).toHaveBeenCalled());
+          expect(onSuccess).not.toHaveBeenCalled();
+          expect(result.current.oauthPending).toBe(true);
+          expect(result.current.discoveryPending).toBe(true);
+          await act(async () => {
+            if (outcome === "rejection") reject(new Error("Raw discovery failure"));
+            else if (outcome === "server-rejection")
+              reject({ body: { message: "Raw API message" } });
+            else
+              resolve({
+                success: outcome === "success",
+                message: outcome === "blank" ? "  " : "Raw API message",
+              });
+            await submission;
+          });
+          expect(onSuccess).toHaveBeenCalledExactlyOnceWith({ id: "oauth-test" });
+          expect(result.current.oauthNotification).toBeNull();
+          const message =
+            outcome === "success"
+              ? "Tools, resources, and prompts refreshed."
+              : "Failed to fetch tools, resources, and prompts from the MCP server." +
+                (["failure", "server-rejection"].includes(outcome)
+                  ? " Server message: Raw API message"
+                  : "");
+          if (gatewayId && outcome !== "success") {
+            expect(showError).toHaveBeenCalledExactlyOnceWith(message);
+            expect(showError.mock.invocationCallOrder[0]).toBeLessThan(
+              onSuccess.mock.invocationCallOrder[0],
+            );
+          } else {
+            expect(showError).not.toHaveBeenCalled();
+          }
+          if (!gatewayId) {
+            expect(result.current.fetchToolsNotification).toEqual({
+              type: outcome === "success" ? "success" : "error",
+              message,
+            });
+            expect(result.current.oauthPending).toBe(false);
+            expect(result.current.discoveryPending).toBe(false);
+          }
+        },
+      );
+
       it("should initialize oauthPending as false", () => {
         const { result } = renderHook(() => useMCPServerForm());
 
@@ -1350,7 +1570,7 @@ describe("useMCPServerForm", () => {
         });
       });
 
-      it("reuses the created gateway ID on OAuth retry to prevent duplicate gateway creation", async () => {
+      it("reuses the created gateway ID after cancellation to prevent duplicate gateway creation", async () => {
         let createCallCount = 0;
         server.use(
           http.post("/api/v1/mcp-servers", () => {
@@ -1361,7 +1581,7 @@ describe("useMCPServerForm", () => {
 
         const triggerOAuthMock = vi
           .spyOn(serversApi, "triggerOAuthAuthorization")
-          .mockRejectedValueOnce(new Error("OAuth popup blocked"))
+          .mockRejectedValueOnce(new OAuthCancelledError())
           .mockResolvedValueOnce({
             type: "oauth_callback",
             status: "success",
@@ -1385,14 +1605,14 @@ describe("useMCPServerForm", () => {
           result.current.setOAuthRedirectUri("https://app.example.com/oauth/callback");
         });
 
-        // First submit: gateway is created, OAuth fails
+        // First submit: gateway is created, OAuth is cancelled
         await act(async () => {
           await result.current.handleSubmit(mockEvent);
         });
 
         await waitFor(() => expect(result.current.oauthPending).toBe(false));
         expect(createCallCount).toBe(1);
-        expect(result.current.oauthNotification?.type).toBe("error");
+        expect(result.current.oauthNotification).toBeNull();
 
         // Second submit: gateway must NOT be created again — reuses stored ID
         await act(async () => {
@@ -1407,9 +1627,7 @@ describe("useMCPServerForm", () => {
         triggerOAuthMock.mockRestore();
       });
 
-      it("delays onSuccess by 2 s after OAuth success so the notification is visible", async () => {
-        vi.useFakeTimers();
-
+      it("advances immediately after discovery without an OAuth success notification", async () => {
         server.use(
           http.post("/api/v1/mcp-servers", () => HttpResponse.json({ id: "gateway-delay-test" })),
         );
@@ -1444,18 +1662,9 @@ describe("useMCPServerForm", () => {
           await result.current.handleSubmit(mockEvent, onSuccess);
         });
 
-        // Success notification must be set immediately
-        expect(result.current.oauthNotification?.type).toBe("success");
-        // But onSuccess must not have fired yet
-        expect(onSuccess).not.toHaveBeenCalled();
+        expect(result.current.oauthNotification).toBeNull();
+        expect(onSuccess).toHaveBeenCalledExactlyOnceWith({ id: "gateway-delay-test" });
 
-        // After the 2-second delay onSuccess is called
-        act(() => {
-          vi.advanceTimersByTime(2000);
-        });
-        expect(onSuccess).toHaveBeenCalledTimes(1);
-
-        vi.useRealTimers();
         triggerOAuthMock.mockRestore();
       });
     });
@@ -1508,7 +1717,7 @@ describe("useMCPServerForm", () => {
       await waitFor(() => {
         expect(result.current.fetchToolsNotification).toEqual({
           type: "success",
-          message: "Successfully fetched and created 5 tools",
+          message: "Tools, resources, and prompts refreshed.",
         });
       });
     });
@@ -1551,7 +1760,8 @@ describe("useMCPServerForm", () => {
       await waitFor(() => {
         expect(result.current.fetchToolsNotification).toEqual({
           type: "error",
-          message: "Failed to connect to MCP server",
+          message:
+            "Failed to fetch tools, resources, and prompts from the MCP server. Server message: Failed to connect to MCP server",
         });
       });
     });
@@ -1595,7 +1805,8 @@ describe("useMCPServerForm", () => {
       await waitFor(() => {
         expect(result.current.fetchToolsNotification).toEqual({
           type: "error",
-          message: "Gateway not found",
+          message:
+            "Failed to fetch tools, resources, and prompts from the MCP server. Server message: Gateway not found",
         });
       });
     });
