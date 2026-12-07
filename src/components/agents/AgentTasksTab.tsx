@@ -27,6 +27,7 @@ import {
   useAgentTasks,
 } from "@/hooks/useAgentTasks";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { useDelayedFlag } from "@/hooks/useDelayedFlag";
 import { cn } from "@/lib/utils";
 import type { AgentTask } from "@/types/agentTask";
 import { extractApiErrorDetail, isPermissionDenied } from "@/utils/errors";
@@ -63,6 +64,26 @@ interface AgentTasksTabProps {
 // the focus ring and the pill.
 const FILTER_TRIGGER_CLASS =
   "inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium focus-visible:ring-offset-0 data-[state=active]:bg-muted data-[state=active]:text-foreground";
+
+const SKELETON_DELAY_MS = 200;
+const SKELETON_ROWS = 3;
+
+function TasksSkeleton() {
+  return (
+    <ul aria-hidden className="divide-y divide-border border-y border-border">
+      {Array.from({ length: SKELETON_ROWS }, (_, index) => (
+        <li key={index} className="flex items-start gap-3 py-3">
+          <Skeleton className="mt-0.5 size-4 shrink-0 rounded-full" />
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <Skeleton className="h-3 w-28" />
+            <Skeleton className="h-3 w-56" />
+          </div>
+          <Skeleton className="mt-0.5 h-3 w-16 shrink-0" />
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
   const intl = useIntl();
@@ -128,6 +149,7 @@ export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
     (id === filter ? narrowed : everything).hasMore && id !== "all";
 
   const announcedCount = useDebouncedValue(visible.length, 300);
+  const showSkeleton = useDelayedFlag(isLoading, SKELETON_DELAY_MS);
 
   const confirmCancel = async () => {
     if (!toCancel) return;
@@ -180,10 +202,9 @@ export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
   }
 
   const results = isLoading ? (
-    <div className="space-y-3" role="status">
+    <div role="status">
       <span className="sr-only">{intl.formatMessage({ id: "agents.details.tasks.loading" })}</span>
-      <Skeleton aria-hidden className="h-16 w-full" />
-      <Skeleton aria-hidden className="h-16 w-full" />
+      {showSkeleton && <TasksSkeleton />}
     </div>
   ) : narrowed.error && filter !== "all" ? (
     <p role="alert" className="py-6 text-sm text-destructive">
