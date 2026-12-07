@@ -32,6 +32,7 @@
 // they're whatever status/body mcpgateway itself chose to send, not one of
 // these three BFF-generated cases.
 
+import { createHash } from "node:crypto";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
 import { stripOAuthInboundHeaders } from "./inbound-headers.js";
@@ -119,22 +120,21 @@ export async function closeSeveredOAuthPopup(
 interface ForwardOAuthGetOptions {
   /** Extra headers merged into the upstream request (e.g. the injected bearer token). */
   headers?: Record<string, string>;
-  /**
-   * Relay the caller's non-sensitive inbound headers. Only the session-guarded
-   * authorize hop needs this (external proxy identity header); the callback
-   * hop is authenticated by its HMAC state and must not relay caller headers.
-   */
-  forwardInboundHeaders?: boolean;
+  hop: "authorize" | "callback";
   timeoutMs: number;
   /** Included in the network-failure log line, e.g. "OAuth authorize". */
   logLabel: string;
+}
+
+function bindingCookieName(state: string | null): string | undefined {
+  if (state) return `oauth_bind_${createHash("sha256").update(state).digest("hex")}`;
 }
 
 export async function forwardOAuthGet(
   request: FastifyRequest,
   reply: FastifyReply,
   upstreamUrl: string,
-  { headers = {}, forwardInboundHeaders = false, timeoutMs, logLabel }: ForwardOAuthGetOptions,
+  { headers = {}, hop, timeoutMs, logLabel }: ForwardOAuthGetOptions,
 ): Promise<FastifyReply> {
   // Keep the inbound headers the /api/* proxy keeps, minus the ones a bare
   // fetch() must own (Host, hop-by-hop framing, conditional request headers).
@@ -147,7 +147,8 @@ export async function forwardOAuthGet(
   // opts in -- the callback hop has no session and must not relay caller
   // headers. BFF-owned values below are merged last and always win.
   const forwardedHeaders: Record<string, string> = {};
-  if (forwardInboundHeaders) {
+  let bindingName: string | undefined;
+  if (hop === "authorize") {
     const inbound = stripOAuthInboundHeaders(request.headers);
     for (const [key, value] of Object.entries(inbound)) {
       if (typeof value === "string") {
@@ -156,6 +157,10 @@ export async function forwardOAuthGet(
         forwardedHeaders[key] = value.join(", ");
       }
     }
+  } else {
+    bindingName = bindingCookieName(new URL(upstreamUrl).searchParams.get("state"));
+    const binding = bindingName && request.cookies[bindingName];
+    if (binding) forwardedHeaders.cookie = `${bindingName}=${encodeURIComponent(binding)}`;
   }
 
   let upstreamResponse: Response;
@@ -205,6 +210,15 @@ export async function forwardOAuthGet(
       `upstream ${logLabel} response body read failed`,
     );
     return reply.code(502).send({ error: "upstream_unavailable" });
+  }
+
+  if (hop === "authorize" && location && URL.canParse(location, upstreamUrl)) {
+    bindingName = bindingCookieName(new URL(location, upstreamUrl).searchParams.get("state"));
+  }
+  if (bindingName) {
+    for (const cookie of upstreamResponse.headers.getSetCookie()) {
+      if (cookie.startsWith(`${bindingName}=`)) reply.header("set-cookie", cookie);
+    }
   }
 
   return reply.code(upstreamResponse.status).send(body || undefined);
