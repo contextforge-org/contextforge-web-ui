@@ -1,7 +1,15 @@
-import { useState, useCallback, useMemo, useEffect, useRef, type FormEvent } from "react";
+import { useState, useCallback, useMemo, useEffect, type FormEvent } from "react";
 import { z } from "zod";
+import { toast } from "sonner";
 import { useQuery } from "@/hooks/useQuery";
-import { serversApi } from "@/api/servers";
+import { useIntl } from "react-intl";
+import { oauthAuthorizationErrorMessage } from "@/lib/oauthConnectionValidation";
+import {
+  OAuthAuthorizationError,
+  OAuthCancelledError,
+  OAuthPopupBlockedError,
+  serversApi,
+} from "@/api/servers";
 import type { Visibility } from "@/types/server";
 import { parseApiError } from "@/lib/errorUtils";
 import { sanitizeError } from "@/utils/errors";
@@ -235,7 +243,8 @@ export interface UseMCPServerFormReturn {
   isValid: boolean;
   isSubmitting: boolean;
   oauthPending: boolean;
-  oauthNotification: { type: "success" | "error"; message: string } | null;
+  discoveryPending: boolean;
+  oauthNotification: { type: "error"; message: string } | null;
   clearOAuthNotification: () => void;
   fetchToolsNotification: { type: "success" | "error"; message: string } | null;
   clearFetchToolsNotification: () => void;
@@ -325,6 +334,7 @@ export function useMCPServerForm(
   gatewayId?: string,
   initialValues?: MCPServerFormInitialValues,
 ): UseMCPServerFormReturn {
+  const intl = useIntl();
   const [name, setName] = useState(initialState.name);
   const [url, setUrl] = useState(initialState.url);
   const [description, setDescription] = useState(initialState.description);
@@ -361,8 +371,9 @@ export function useMCPServerForm(
   const [errors, setErrors] = useState<FormErrors>({});
 
   const [oauthPending, setOAuthPending] = useState(false);
+  const [discoveryPending, setDiscoveryPending] = useState(false);
   const [oauthNotification, setOAuthNotification] = useState<{
-    type: "success" | "error";
+    type: "error";
     message: string;
   } | null>(null);
   const [fetchToolsNotification, setFetchToolsNotification] = useState<{
@@ -371,7 +382,6 @@ export function useMCPServerForm(
   } | null>(null);
   // Tracks gateway created during a failed OAuth attempt so retries reuse it instead of creating a duplicate.
   const [pendingOAuthGatewayId, setPendingOAuthGatewayId] = useState<string | undefined>(undefined);
-  const successCloseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const isEditMode = Boolean(gatewayId);
 
@@ -678,12 +688,6 @@ export function useMCPServerForm(
     oauthPassword,
   ]);
 
-  useEffect(() => {
-    return () => {
-      if (successCloseTimeoutRef.current) clearTimeout(successCloseTimeoutRef.current);
-    };
-  }, []);
-
   const validateField = useCallback((field: keyof FormErrors, value: string) => {
     try {
       const fieldSchema =
@@ -773,8 +777,7 @@ export function useMCPServerForm(
   }, []);
 
   // Handles the OAuth popup flow after a gateway has been saved.
-  // The form stays open (oauthPending=true) so the inline notification is visible
-  // when the popup posts its result back via postMessage.
+  // Keep the form pending until authorization and component discovery finish.
   const handleOAuthFlow = useCallback(
     async (
       responseGatewayId: string,
@@ -782,8 +785,12 @@ export function useMCPServerForm(
       onSuccess?: (response?: unknown) => void,
     ) => {
       setOAuthPending(true);
+      setOAuthNotification(null);
+      setFetchToolsNotification(null);
       try {
-        const oauthResult = await serversApi.triggerOAuthAuthorization(responseGatewayId);
+        await serversApi.triggerOAuthAuthorization(responseGatewayId);
+
+        setDiscoveryPending(true);
 
         // Auto-activate the gateway after successful OAuth authorization
         try {
@@ -794,36 +801,67 @@ export function useMCPServerForm(
           // Don't fail the OAuth flow if activation fails - user can manually activate later
         }
 
-        setOAuthNotification({
-          type: "success",
-          message: `OAuth authorization successful${oauthResult.gatewayName ? ` for ${oauthResult.gatewayName}` : ""}.`,
-        });
-
-        // Fetch tools, resources, and prompts after successful OAuth
+        // Keep discovery feedback available even when edit completion unmounts the form.
+        let discoveryNotification: { type: "success" | "error"; message: string };
         try {
           const fetchResult = await serversApi.fetchToolsAfterOAuth(responseGatewayId);
-          setFetchToolsNotification({ type: "success", message: fetchResult.message });
+          const reason = fetchResult.message?.trim();
+          discoveryNotification = {
+            type: fetchResult.success ? "success" : "error",
+            message: intl.formatMessage(
+              {
+                id: fetchResult.success
+                  ? "mcpServer.form.discovery.success"
+                  : reason
+                    ? "mcpServer.form.discovery.failureReason"
+                    : "mcpServer.form.discovery.failure",
+              },
+              { reason },
+            ),
+          };
         } catch (fetchError) {
-          const msg = parseApiError(fetchError, "Failed to fetch tools from MCP server.");
-          setFetchToolsNotification({ type: "error", message: msg });
+          const reason = parseApiError(fetchError, "");
+          discoveryNotification = {
+            type: "error",
+            message: intl.formatMessage(
+              {
+                id: reason
+                  ? "mcpServer.form.discovery.failureReason"
+                  : "mcpServer.form.discovery.failure",
+              },
+              { reason },
+            ),
+          };
+        }
+        setFetchToolsNotification(discoveryNotification);
+        if (isEditMode && discoveryNotification.type === "error") {
+          toast.error(discoveryNotification.message);
         }
 
-        // Delay closing so the success notification is visible before the form unmounts.
-        successCloseTimeoutRef.current = setTimeout(() => {
-          if (onSuccess) onSuccess(response);
-          resetForm();
-        }, 2000);
+        // The expose step mounts after discovery, so its initial queries see the new components.
+        onSuccess?.(response);
+        resetForm();
       } catch (oauthError) {
+        if (oauthError instanceof OAuthCancelledError) return;
         setOAuthNotification({
           type: "error",
-          message: oauthError instanceof Error ? oauthError.message : "OAuth authorization failed.",
+          message:
+            oauthError instanceof OAuthAuthorizationError
+              ? oauthAuthorizationErrorMessage(intl, oauthError)
+              : intl.formatMessage({
+                  id:
+                    oauthError instanceof OAuthPopupBlockedError
+                      ? "mcpServer.catalog.oauth.popupBlocked"
+                      : "mcpServer.catalog.oauth.authorizationError",
+                }),
         });
         // Do not call onSuccess — leave the form open so the user can see the error.
       } finally {
         setOAuthPending(false);
+        setDiscoveryPending(false);
       }
     },
-    [resetForm],
+    [intl, isEditMode, resetForm],
   );
 
   const handleSubmit = useCallback(
@@ -972,6 +1010,7 @@ export function useMCPServerForm(
     isValid,
     isSubmitting,
     oauthPending,
+    discoveryPending,
     oauthNotification,
     clearOAuthNotification,
     fetchToolsNotification,

@@ -39,11 +39,6 @@ interface ExposeComponentsFormProps {
   onSubmittingChange?: (isSubmitting: boolean) => void;
   visibility?: Visibility;
   teamId?: string;
-  oauthNotification?: {
-    type: "success" | "error";
-    message: string;
-  } | null;
-  clearOAuthNotification?: () => void;
   fetchToolsNotification?: {
     type: "success" | "error";
     message: string;
@@ -147,8 +142,6 @@ export function ExposeComponentsForm({
   onSubmittingChange,
   visibility = "public",
   teamId,
-  oauthNotification,
-  clearOAuthNotification,
   fetchToolsNotification,
   clearFetchToolsNotification,
 }: ExposeComponentsFormProps) {
@@ -185,15 +178,6 @@ export function ExposeComponentsForm({
     isLoading: promptsLoading,
     refetch: refetchPrompts,
   } = useQuery<PromptsResponse>(`/prompts?limit=1000&gateway_id=${gatewayId}`);
-
-  // Refetch lists after useMCPServerForm completes fetch-tools and sets oauthNotification
-  useEffect(() => {
-    if (oauthNotification?.type !== "success") return;
-    clearOAuthNotification?.();
-    refetchTools().catch((err) => console.error("Failed to refetch tools:", err));
-    refetchResources().catch((err) => console.error("Failed to refetch resources:", err));
-    refetchPrompts().catch((err) => console.error("Failed to refetch prompts:", err));
-  }, [oauthNotification, clearOAuthNotification, refetchTools, refetchResources, refetchPrompts]);
 
   const tools = useMemo(() => (Array.isArray(toolsData) ? toolsData : []), [toolsData]);
   const resources = useMemo(
@@ -321,15 +305,6 @@ export function ExposeComponentsForm({
   return (
     <div className="mx-auto mt-6 w-full max-w-5xl rounded-xl border border-neutral-200 bg-inherit p-0 shadow-[0_12px_40px_rgba(15,23,42,0.12)] dark:border-neutral-800">
       <div className="flex flex-col gap-8 p-6 sm:p-8">
-        {oauthNotification && (
-          <InlineNotification
-            type={oauthNotification.type}
-            message={oauthNotification.message}
-            onDismiss={clearOAuthNotification}
-            dismissLabel="Dismiss OAuth notification"
-          />
-        )}
-
         {fetchToolsNotification && (
           <InlineNotification
             type={fetchToolsNotification.type}
