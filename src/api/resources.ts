@@ -53,6 +53,8 @@ export interface ResourceTestContent {
 
 export interface ResourceTestResult {
   content: ResourceTestContent;
+  /** Scoped RPC reads return every entry; standalone previews return only `content`. */
+  contents?: ResourceTestContent[];
   status: number;
 }
 
@@ -92,6 +94,8 @@ const resourceReadResultSchema = z.object({
     .nonempty(),
 });
 
+let resourceReadRequestId = 0;
+
 export const resourcesApi = {
   readThroughServer: (
     serverId: string,
@@ -108,7 +112,7 @@ export const resourcesApi = {
         "/rpc",
         {
           jsonrpc: "2.0",
-          id: `resource-read-${Date.now()}`,
+          id: `resource-read-${++resourceReadRequestId}`,
           method: "resources/read",
           params: { uri, server_id: serverId },
         },

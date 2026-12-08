@@ -64,6 +64,24 @@ describe("resourcesApi", () => {
     });
 
   describe("readThroughServer", () => {
+    it("uses distinct request IDs for reads started in the same millisecond", async () => {
+      const now = vi.spyOn(Date, "now").mockReturnValue(1234567890);
+      try {
+        const response = { result: { contents: [{ uri: "res://a", text: "hello" }] } };
+        mockFetch.mockResolvedValueOnce(okJson(response)).mockResolvedValueOnce(okJson(response));
+
+        await Promise.all([
+          resourcesApi.readThroughServer("server-1", "res://a"),
+          resourcesApi.readThroughServer("server-2", "res://a"),
+        ]);
+
+        const ids = mockFetch.mock.calls.map(([, options]) => JSON.parse(options.body).id);
+        expect(new Set(ids).size).toBe(2);
+      } finally {
+        now.mockRestore();
+      }
+    });
+
     it("posts the server-scoped RPC envelope and preserves every content entry", async () => {
       const contents = [
         { uri: "res://a", text: "hello", mimeType: "text/plain" },

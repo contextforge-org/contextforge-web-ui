@@ -31,6 +31,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -552,8 +553,9 @@ export function VirtualServerDetailsPanel({
     if (gatewayId === undefined || gatewayId === null) return;
     if (!gatewayId.trim()) return message("metadata");
     if (sourcesLoading) return message("checking");
+    if (sourcesError) return message("sourcesLoad");
     const source = sourcesById.get(gatewayId);
-    if (sourcesError || !source) return message("metadata");
+    if (!source) return message("metadata");
     if (!source.enabled) return message("sourceDisabled");
     if (!source.reachable) return message("unreachable");
   };
@@ -1057,14 +1059,15 @@ export function VirtualServerDetailsPanel({
                                                 : undefined
                                             }
                                             disabled={Boolean(resourceReason)}
+                                            title={resourceReason}
                                             onSelect={() => {
+                                              if (!fetchedResource) return;
                                               openingTestRef.current = true;
                                               returnToActionsIdRef.current = `virtual-server-tool-actions-${server.id}-${component.id}`;
-                                              if (fetchedResource)
-                                                setSelectedTest({
-                                                  type: "resources",
-                                                  id: fetchedResource.id,
-                                                });
+                                              setSelectedTest({
+                                                type: "resources",
+                                                id: fetchedResource.id,
+                                              });
                                             }}
                                           >
                                             {intl.formatMessage({
@@ -1072,12 +1075,12 @@ export function VirtualServerDetailsPanel({
                                             })}
                                           </DropdownMenuItem>
                                           {resourceReason && (
-                                            <p
+                                            <DropdownMenuLabel
                                               id={`resource-read-reason-${component.id}`}
-                                              className="max-w-64 px-2 py-1 text-xs text-muted-foreground"
+                                              className="max-w-64 px-2 py-1 text-xs font-normal text-muted-foreground"
                                             >
                                               {resourceReason}
-                                            </p>
+                                            </DropdownMenuLabel>
                                           )}
                                         </>
                                       )}

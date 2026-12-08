@@ -1459,6 +1459,8 @@ describe("virtual server resource testing", () => {
       const action = await openResourceMenu(userEvent.setup());
       expect(action).toHaveAttribute("aria-disabled", "true");
       expect(screen.getByText(reason)).toBeInTheDocument();
+      expect(action).toHaveAccessibleDescription(reason);
+      expect(action).toHaveAttribute("title", reason);
       expect(read).not.toHaveBeenCalled();
     },
   );
@@ -1485,12 +1487,44 @@ describe("virtual server resource testing", () => {
     },
   );
 
-  it("blocks reading when source metadata cannot be loaded", async () => {
+  it("distinguishes a source load failure from missing metadata", async () => {
     mockResources({}, {}, 403);
+    render(panel());
+    const action = await openResourceMenu(userEvent.setup());
+    await screen.findByText("Sources could not be loaded.");
+    expect(action).toHaveAttribute("aria-disabled", "true");
+    expect(action).toHaveAccessibleDescription("Sources could not be loaded.");
+    expect(
+      screen.queryByText("Resource or source details are unavailable."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps metadata errors for a source absent from a successful response", async () => {
+    mockResources({}, { id: "other-source" });
     render(panel());
     const action = await openResourceMenu(userEvent.setup());
     await screen.findByText("Resource or source details are unavailable.");
     expect(action).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("loads all sources so resources beyond the first 100 remain testable", async () => {
+    mockResources();
+    const sources = [
+      ...Array.from({ length: 100 }, (_, index) => ({ ...source, id: `other-${index}` })),
+      source,
+    ];
+    let requestedLimit: string | null = null;
+    mswServer.use(
+      http.get("*/v1/mcp-servers", ({ request }) => {
+        requestedLimit = new URL(request.url).searchParams.get("limit");
+        const limit = Number(requestedLimit);
+        return HttpResponse.json({ gateways: limit === 0 ? sources : sources.slice(0, limit) });
+      }),
+    );
+    render(panel());
+    const action = await openResourceMenu(userEvent.setup());
+    await waitFor(() => expect(action).not.toHaveAttribute("aria-disabled"));
+    expect(requestedLimit).toBe("0");
   });
 
   it("supports local resources and requires all URI template inputs", async () => {

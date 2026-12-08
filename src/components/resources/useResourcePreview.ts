@@ -3,7 +3,7 @@ import { useIntl } from "react-intl";
 import { toast } from "sonner";
 
 import { ApiError } from "@/api/client";
-import { resourcesApi, type ResourceTestContent } from "@/api/resources";
+import { resourcesApi, type ResourceTestResult } from "@/api/resources";
 import { parseApiError } from "@/lib/errorUtils";
 
 // Rapid repeated triggers (double-clicking Preview, mashing Enter on the
@@ -11,11 +11,8 @@ import { parseApiError } from "@/lib/errorUtils";
 // click — trailing-edge debounce, so only the last call in a burst runs.
 const RUN_DEBOUNCE_MS = 300;
 
-export interface ResourcePreviewSuccess {
-  content: ResourceTestContent;
-  contents?: ResourceTestContent[];
+export interface ResourcePreviewSuccess extends ResourceTestResult {
   renderTimeMs: number;
-  status: number;
 }
 
 export interface ResourcePreviewFailure {

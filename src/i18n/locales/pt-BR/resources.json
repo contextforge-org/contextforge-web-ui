@@ -134,6 +134,7 @@
   "resources.details.read.unavailable.serverDisabled": "Este servidor virtual está desativado.",
   "resources.details.read.unavailable.disabled": "Este recurso está desativado.",
   "resources.details.read.unavailable.metadata": "Os detalhes do recurso ou da origem não estão disponíveis.",
+  "resources.details.read.unavailable.sourcesLoad": "Não foi possível carregar as origens.",
   "resources.details.read.unavailable.sourceDisabled": "A origem está desativada.",
   "resources.details.read.unavailable.unreachable": "A origem está inacessível."
 }

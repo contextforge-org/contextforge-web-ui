@@ -134,6 +134,7 @@
   "resources.details.read.unavailable.serverDisabled": "This virtual server is disabled.",
   "resources.details.read.unavailable.disabled": "This resource is disabled.",
   "resources.details.read.unavailable.metadata": "Resource or source details are unavailable.",
+  "resources.details.read.unavailable.sourcesLoad": "Sources could not be loaded.",
   "resources.details.read.unavailable.sourceDisabled": "The source is disabled.",
   "resources.details.read.unavailable.unreachable": "The source is unreachable."
 }
