@@ -17,6 +17,8 @@ interface CustomHeadersAuthProps {
   onHeadersChange: (headers: CustomHeader[]) => void;
   maxHeaders?: number;
   action?: ReactNode;
+  compact?: boolean;
+  minHeaders?: number;
 }
 
 const INPUT_CLASS =
@@ -73,10 +75,14 @@ export function CustomHeadersAuth({
   onHeadersChange,
   maxHeaders,
   action,
+  compact = false,
+  minHeaders = 0,
 }: CustomHeadersAuthProps) {
   const intl = useIntl();
   const keyLabel = intl.formatMessage({ id: "mcpServer.auth.custom.keyLabel" });
   const valueLabel = intl.formatMessage({ id: "mcpServer.auth.custom.valueLabel" });
+  const buttonSize = compact ? "xs" : "sm";
+  const canRemove = headers.length > minHeaders;
 
   const addHeader = () => {
     onHeadersChange([...headers, { id: crypto.randomUUID(), key: "", value: "" }]);
@@ -128,19 +134,19 @@ export function CustomHeadersAuth({
               placeholder={intl.formatMessage({ id: "mcpServer.auth.custom.valuePlaceholder" })}
             />
 
-            {(!action || headers.length > 1) && (
+            {canRemove && (
               <div className="flex h-10 items-center">
                 <Button
                   type="button"
                   variant="ghost"
-                  size={action ? "xs" : "sm"}
+                  size={buttonSize}
                   onClick={() => removeHeader(index)}
                   className={cn(
                     "gap-2 text-red-600 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/50 dark:hover:text-red-300",
-                    !action && "h-10",
+                    !compact && "h-10",
                   )}
                 >
-                  <Trash2 className={action ? "h-3 w-3" : "h-4 w-4"} />
+                  <Trash2 className={compact ? "h-3 w-3" : "h-4 w-4"} />
                   {intl.formatMessage({ id: "common.button.remove" })}
                 </Button>
               </div>
@@ -153,7 +159,7 @@ export function CustomHeadersAuth({
         <Button
           type="button"
           variant="outline"
-          size={action ? "xs" : "sm"}
+          size={buttonSize}
           onClick={addHeader}
           disabled={atLimit}
           className="gap-1.5 border-neutral-200 dark:border-neutral-600"

@@ -125,6 +125,8 @@ interface ForwardOAuthGetOptions {
    * hop is authenticated by its HMAC state and must not relay caller headers.
    */
   forwardInboundHeaders?: boolean;
+  /** Runs on every upstream response (any status) before it is relayed; a throw becomes a 502. */
+  onUpstreamResponse?: (response: Response) => Promise<void>;
   timeoutMs: number;
   /** Included in the network-failure log line, e.g. "OAuth authorize". */
   logLabel: string;
@@ -134,7 +136,13 @@ export async function forwardOAuthGet(
   request: FastifyRequest,
   reply: FastifyReply,
   upstreamUrl: string,
-  { headers = {}, forwardInboundHeaders = false, timeoutMs, logLabel }: ForwardOAuthGetOptions,
+  {
+    headers = {},
+    forwardInboundHeaders = false,
+    onUpstreamResponse,
+    timeoutMs,
+    logLabel,
+  }: ForwardOAuthGetOptions,
 ): Promise<FastifyReply> {
   // Keep the inbound headers the /api/* proxy keeps, minus the ones a bare
   // fetch() must own (Host, hop-by-hop framing, conditional request headers).
@@ -203,6 +211,18 @@ export async function forwardOAuthGet(
     request.log.error(
       { errorType: err instanceof Error ? err.name : typeof err },
       `upstream ${logLabel} response body read failed`,
+    );
+    return reply.code(502).send({ error: "upstream_unavailable" });
+  }
+
+  try {
+    await onUpstreamResponse?.(upstreamResponse);
+  } catch (err) {
+    // Fail closed: without the hook's side effect (e.g. the stored binding) the flow can't complete.
+    reply.removeHeader("location");
+    request.log.error(
+      { errorType: err instanceof Error ? err.name : typeof err },
+      `${logLabel} upstream response handling failed`,
     );
     return reply.code(502).send({ error: "upstream_unavailable" });
   }
