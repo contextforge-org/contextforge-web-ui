@@ -296,10 +296,10 @@
   "agents.details.tasks.reply": "Responder",
   "agents.details.tasks.reply.unavailable": "Responder a una tarea aún no está disponible.",
   "agents.details.tasks.cancel.action": "Descartar",
-  "agents.details.tasks.cancel.title": "¿Descartar esta tarea?",
-  "agents.details.tasks.cancel.description": "Esto marca la tarea como cancelada solo en ContextForge. El agente no es notificado, por lo que continúa su trabajo y aún puede terminar o cambiar la tarea.",
+  "agents.details.tasks.cancel.title": "Descartar tarea del agente",
+  "agents.details.tasks.cancel.description": "Cancela la tarea solo en ContextForge. El agente no recibe ningún aviso y aún puede completar o actualizar la tarea.",
   "agents.details.tasks.cancel.confirm": "Descartar tarea",
-  "agents.details.tasks.cancel.keep": "Conservar tarea",
+  "agents.details.tasks.cancel.keep": "Cerrar",
   "agents.details.tasks.cancel.success": "Tarea marcada como cancelada. El agente continúa su trabajo.",
   "agents.details.tasks.cancel.unchanged": "La tarea no se canceló: ya está {state}.",
   "agents.details.tasks.cancel.error": "No se pudo cancelar la tarea."
