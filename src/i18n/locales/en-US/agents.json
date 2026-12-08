@@ -291,6 +291,7 @@
   "agents.details.tasks.loadingMore": "Loading...",
   "agents.details.tasks.loadMoreLabel": "Load more tasks",
   "agents.details.tasks.loadMoreError": "More tasks could not be loaded.",
+  "agents.details.tasks.taskId": "Task {id}",
   "agents.details.tasks.reply": "Reply",
   "agents.details.tasks.reply.unavailable": "Replying to a task is not available yet.",
   "agents.details.tasks.cancel.action": "Dismiss",

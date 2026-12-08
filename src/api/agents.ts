@@ -12,7 +12,7 @@ import type {
 import type { Visibility } from "@/types/server";
 import type { FetchCardResult } from "@/types/agentCard";
 import type { AgentSkill } from "@/components/agents/agentSkills";
-import type { AgentTask, AgentTaskListResponse } from "@/types/agentTask";
+import type { AgentTask, AgentTaskListResponse, AgentTaskState } from "@/types/agentTask";
 
 /**
  * Validates an agent ID to prevent path traversal and injection attacks
@@ -106,14 +106,20 @@ export const agentsApi = {
   },
 
   /**
-   * One page of an agent's tasks, newest first as the gateway orders them. `pageToken` is
+   * One page of an agent's tasks, optionally only those in one `state`. `pageToken` is
    * the previous page's `nextPageToken`; an empty `nextPageToken` in the reply marks the last page.
    */
   listTasks: (
     id: string,
-    params: { pageToken?: string; pageSize?: number; signal?: AbortSignal } = {},
+    params: {
+      state?: AgentTaskState;
+      pageToken?: string;
+      pageSize?: number;
+      signal?: AbortSignal;
+    } = {},
   ): Promise<AgentTaskListResponse> => {
     const search = new URLSearchParams();
+    if (params.state) search.set("state", params.state);
     if (params.pageSize) search.set("pageSize", String(params.pageSize));
     if (params.pageToken) search.set("pageToken", params.pageToken);
     const query = search.toString();
