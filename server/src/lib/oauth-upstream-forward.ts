@@ -125,6 +125,8 @@ interface ForwardOAuthGetOptions {
    * hop is authenticated by its HMAC state and must not relay caller headers.
    */
   forwardInboundHeaders?: boolean;
+  /** Runs on a successful upstream response, before it is relayed. */
+  onUpstreamResponse?: (response: Response) => Promise<void>;
   timeoutMs: number;
   /** Included in the network-failure log line, e.g. "OAuth authorize". */
   logLabel: string;
@@ -134,7 +136,13 @@ export async function forwardOAuthGet(
   request: FastifyRequest,
   reply: FastifyReply,
   upstreamUrl: string,
-  { headers = {}, forwardInboundHeaders = false, timeoutMs, logLabel }: ForwardOAuthGetOptions,
+  {
+    headers = {},
+    forwardInboundHeaders = false,
+    onUpstreamResponse,
+    timeoutMs,
+    logLabel,
+  }: ForwardOAuthGetOptions,
 ): Promise<FastifyReply> {
   // Keep the inbound headers the /api/* proxy keeps, minus the ones a bare
   // fetch() must own (Host, hop-by-hop framing, conditional request headers).
@@ -206,6 +214,8 @@ export async function forwardOAuthGet(
     );
     return reply.code(502).send({ error: "upstream_unavailable" });
   }
+
+  await onUpstreamResponse?.(upstreamResponse);
 
   return reply.code(upstreamResponse.status).send(body || undefined);
 }

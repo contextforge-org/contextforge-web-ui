@@ -23,10 +23,15 @@
 //    BFF forwarding the final hop to the gateway server-to-server.
 //
 // mcpgateway's GET /oauth/callback requires no session -- security comes
-// from the HMAC-verified `state` query param, not a cookie -- so this proxy,
-// unlike oauth-authorize.ts, injects no bearer token and needs no
-// `sessionAuth` preHandler. Its non-popup response path sets a short-lived
-// jwt_token/CSRF cookie pair for a legacy "fetch tools" admin button; the
+// from the HMAC-verified `state` query param plus its per-transaction
+// binding cookie -- so this proxy, unlike oauth-authorize.ts, injects no
+// bearer token and needs no `sessionAuth` preHandler. The binding cookie is
+// the one cookie sent upstream: the BFF stored it at authorize time under
+// the initiating BFF session and replays it here (lib/oauth-binding.ts), so
+// a callback from any other browser is rejected by mcpgateway.
+//
+// mcpgateway's non-popup response path sets a short-lived jwt_token/CSRF
+// cookie pair for a legacy "fetch tools" admin button; the
 // React SPA always passes popup=true through to /oauth/authorize (see
 // src/api/servers.ts), so mcpgateway always takes the popup branch here and
 // never emits those cookies through this proxy. Set-Cookie is stripped
@@ -36,6 +41,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
 import { config } from "../../config.js";
+import { consumeOAuthBinding } from "../../lib/oauth-binding.js";
+import { SESSION_COOKIE_NAME } from "../../lib/session-store.js";
 import {
   closeSeveredOAuthPopup,
   forwardOAuthGet,
@@ -54,7 +61,14 @@ export default async function oauthCallbackProxyRoute(fastify: FastifyInstance):
       const query = queryIndex === -1 ? "" : request.url.slice(queryIndex);
       const upstreamUrl = `${config.contextforgeUrl}/oauth/callback${query}`;
 
+      const binding = await consumeOAuthBinding(
+        fastify.redis,
+        request.cookies[SESSION_COOKIE_NAME],
+        new URLSearchParams(query).get("state"),
+      );
+
       return forwardOAuthGet(request, reply, upstreamUrl, {
+        headers: binding ? { cookie: binding } : {},
         timeoutMs: config.oauthProxyTimeoutMs,
         logLabel: "OAuth callback",
       });

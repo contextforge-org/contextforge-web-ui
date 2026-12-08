@@ -53,7 +53,7 @@ services:
       PLATFORM_ADMIN_EMAIL: ${E2E_TEST_EMAIL:-test@example.com}
       # Throwaway first-boot password. e2e/seed/seed.ts changes it to
       # E2E_TEST_PASSWORD before tests run — real logins never use this one.
-      PLATFORM_ADMIN_PASSWORD: ${E2E_BOOTSTRAP_PASSWORD:-changeme-e2e-bootstrap-pwd1}
+      PLATFORM_ADMIN_PASSWORD: ${E2E_BOOTSTRAP_PASSWORD:-changeme-e2e-bootstrap-pwd1}  # pragma: allowlist secret
       PLATFORM_ADMIN_FULL_NAME: E2E Test User
       DEFAULT_USER_PASSWORD: ${DEFAULT_USER_PASSWORD:-e2e-testing-default-pwd1}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-e2e-testing-secret-key-not-for-prod}
@@ -71,6 +71,9 @@ services:
       SSO_KEYCLOAK_CLIENT_ID: mcp-gateway
       SSO_KEYCLOAK_CLIENT_SECRET: keycloak-dev-secret # pragma: allowlist secret
       SSO_API_TOKEN_AUTH_ENABLED: "true"
+      # MCP OAuth e2e: redirect_uri is the BFF on localhost; token_url is Keycloak on the compose network.
+      SSRF_ALLOW_LOCALHOST: "true"
+      SSRF_ALLOW_PRIVATE_NETWORKS: "true"
     ports:
       - "4444:4444"
     depends_on:

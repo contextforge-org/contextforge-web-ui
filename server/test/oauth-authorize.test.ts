@@ -7,10 +7,13 @@
 // process.env.CONTEXTFORGE_URL set in beforeAll, with every module under test
 // dynamic-imported afterwards rather than statically at the top of the file.
 
+import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const bindingName = `oauth_bind_${createHash("sha256").update("popup.test").digest("hex")}`;
 
 let upstream: Server;
 let upstreamOrigin: string;
@@ -31,6 +34,26 @@ beforeAll(async () => {
       accept: req.headers.accept,
       headers: req.headers,
     };
+
+    // mcpgateway's transaction-binding cookie round trip (lib/oauth-binding.ts).
+    if (req.url?.startsWith("/oauth/authorize/with-binding")) {
+      res.writeHead(302, {
+        location: "https://idp.example.com/authorize?state=popup.test",
+        "set-cookie": [
+          "jwt_token=private",
+          `${bindingName}=sample; HttpOnly; Max-Age=300; Path=/gw/oauth/callback; SameSite=lax; Secure`,
+        ],
+      });
+      res.end();
+      return;
+    }
+    if (req.url?.startsWith("/oauth/callback?state=popup.test")) {
+      res.writeHead(req.headers.cookie === `${bindingName}=sample` ? 200 : 400, {
+        "set-cookie": `${bindingName}=""; Max-Age=0; Path=/gw/oauth/callback`,
+      });
+      res.end();
+      return;
+    }
 
     if (req.url?.startsWith("/oauth/authorize/missing-config")) {
       res.writeHead(400, { "content-type": "application/json" });
@@ -366,5 +389,59 @@ describe("GET /oauth/authorize/:gatewayId", () => {
       expect(response.statusCode).toBe(403);
       expect(lastRequest).toBeUndefined();
     });
+  });
+});
+
+describe("OAuth transaction binding (mcp-context-forge#7833)", () => {
+  it("keeps mcpgateway's binding cookie server-side and replays it once for the same session", async () => {
+    const app = await buildApp();
+    const { cookie, sessionId } = await seedSession(app);
+    const nonce = await mintNonce(app, sessionId);
+
+    const authorize = await app.fastify.inject({
+      url: `/oauth/authorize/with-binding?nonce=${nonce}`,
+      headers: { cookie },
+    });
+    expect(authorize.statusCode).toBe(302);
+    expect(authorize.headers["set-cookie"]).toBeUndefined();
+
+    const callbackUrl = "/oauth/callback?state=popup.test&code=example";
+
+    const otherSession = await seedSession(app);
+    const fromOtherBrowser = await app.fastify.inject({
+      url: callbackUrl,
+      headers: { cookie: otherSession.cookie },
+    });
+    expect(fromOtherBrowser.statusCode).toBe(400);
+    expect(lastRequest?.headers.cookie).toBeUndefined();
+
+    const noSession = await app.fastify.inject({ url: callbackUrl });
+    expect(noSession.statusCode).toBe(400);
+    expect(lastRequest?.headers.cookie).toBeUndefined();
+
+    const callback = await app.fastify.inject({
+      url: callbackUrl,
+      headers: { cookie: `${cookie}; ${bindingName}=forged` },
+    });
+    expect(callback.statusCode).toBe(200);
+    expect(lastRequest?.headers.cookie).toBe(`${bindingName}=sample`);
+    expect(callback.headers["set-cookie"]).toBeUndefined();
+
+    const replay = await app.fastify.inject({ url: callbackUrl, headers: { cookie } });
+    expect(replay.statusCode).toBe(400);
+    expect(lastRequest?.headers.cookie).toBeUndefined();
+  });
+
+  it("stores nothing when the redirect carries no matching binding cookie", async () => {
+    const app = await buildApp();
+    const { cookie, sessionId } = await seedSession(app);
+    const nonce = await mintNonce(app, sessionId);
+
+    await app.fastify.inject({ url: `/oauth/authorize/gw-1?nonce=${nonce}`, headers: { cookie } });
+    await app.fastify.inject({
+      url: "/oauth/callback?state=popup.test&code=example",
+      headers: { cookie },
+    });
+    expect(lastRequest?.headers.cookie).toBeUndefined();
   });
 });
