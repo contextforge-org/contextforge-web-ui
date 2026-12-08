@@ -55,6 +55,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
 import { config } from "../../config.js";
 import { consumeOAuthAuthorizeNonce } from "../../lib/oauth-authorize-nonce.js";
+import { storeOAuthBinding } from "../../lib/oauth-binding.js";
 import { forwardOAuthGet, htmlizeOAuthPopupErrors } from "../../lib/oauth-upstream-forward.js";
 import { isForbiddenCrossOrigin } from "../../lib/origin-guard.js";
 import { setNoStore } from "../../lib/no-store.js";
@@ -105,6 +106,15 @@ export default async function oauthAuthorizeProxyRoute(fastify: FastifyInstance)
       return forwardOAuthGet(request, reply, upstreamUrl, {
         headers: upstreamAuthHeader(bearerToken),
         forwardInboundHeaders: true,
+        // Keep mcpgateway's transaction-binding cookie server-side (lib/oauth-binding.ts).
+        onUpstreamResponse: (response) =>
+          storeOAuthBinding(
+            fastify.redis,
+            sessionId,
+            response.headers.get("location"),
+            response.headers.getSetCookie(),
+            request.log,
+          ),
         timeoutMs: config.oauthProxyTimeoutMs,
         logLabel: "OAuth authorize",
       });

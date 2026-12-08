@@ -3,7 +3,7 @@
   "info": {
     "title": "ContextForge",
     "description": "ContextForge AI Gateway — an AI gateway, registry, and proxy for MCP, A2A, and REST/gRPC APIs. Exposes a unified control plane with centralized governance, discovery, and observability. Optimizes agent and tool calling, and supports plugins.",
-    "version": "1.1.2+20eef2"
+    "version": "1.1.2+5822de"
   },
   "paths": {
     "/metrics/prometheus": {
@@ -3993,6 +3993,9 @@
               }
             }
           },
+          "403": {
+            "description": "Caller cannot apply the requested gateway configuration"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -4222,6 +4225,9 @@
               }
             }
           },
+          "403": {
+            "description": "Caller cannot apply the requested gateway configuration"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -4357,6 +4363,9 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Caller cannot apply the requested gateway configuration"
           },
           "422": {
             "description": "Validation Error",
@@ -5955,7 +5964,7 @@
           "Servers"
         ],
         "summary": "Set Server State",
-        "description": "Sets the status of a server (activate or deactivate).\n\nArgs:\n    server_id (str): The ID of the server to set state for.\n    activate (bool): Whether to activate or deactivate the server.\n    db (Session): The database session used to interact with the data store.\n    user (str): The authenticated user making the request.\n\nReturns:\n    ServerRead: The server object after the status change.\n\nRaises:\n    HTTPException: If the server is not found or there is an error.",
+        "description": "Sets the status of a server (activate or deactivate).\n\nArgs:\n    server_id (str): The ID of the server to set state for.\n    request: Current request.\n    activate (bool): Whether to activate or deactivate the server.\n    db (Session): The database session used to interact with the data store.\n    user (str): The authenticated user making the request.\n\nReturns:\n    ServerRead: The server object after the status change.\n\nRaises:\n    HTTPException: If the server is not found or there is an error.",
         "operationId": "set_server_state_v1_servers__server_id__state_post",
         "security": [
           {
@@ -6029,7 +6038,7 @@
           "Servers"
         ],
         "summary": "Toggle Server Status",
-        "description": "DEPRECATED: Use /state endpoint instead. This endpoint will be removed in a future release.\n\nSets the status of a server (activate or deactivate).\n\nArgs:\n    server_id: The server ID.\n    activate: Whether to activate (True) or deactivate (False) the server.\n    db: Database session.\n    user: Authenticated user context.\n\nReturns:\n    The updated server.",
+        "description": "DEPRECATED: Use /state endpoint instead. This endpoint will be removed in a future release.\n\nSets the status of a server (activate or deactivate).\n\nArgs:\n    server_id: The server ID.\n    request: Current request.\n    activate: Whether to activate (True) or deactivate (False) the server.\n    db: Database session.\n    user: Authenticated user context.\n\nReturns:\n    The updated server.",
         "operationId": "toggle_server_status_v1_servers__server_id__toggle_post",
         "deprecated": true,
         "security": [
@@ -9152,8 +9161,91 @@
           "A2A Agents"
         ],
         "summary": "Get A2A Agent Stored Card",
-        "description": "Return the Agent Card stored for a registered agent, as fetched.\n\nEvery caller with ``a2a.read`` who can see the agent receives the card, including a card fetched with credentials.\n\nArgs:\n    agent_id (str): The ID of the agent.\n    request (Request): The FastAPI request object for token scope retrieval.\n    db (Session): The database session used to interact with the data store.\n    user (str): The authenticated user making the request.\n\nReturns:\n    A2AStoredCardRead: The current stored card.\n\nRaises:\n    HTTPException: If the agent is not visible, or has no stored card.",
+        "description": "Return the Agent Card stored for a registered agent, as fetched.\n\nEvery caller with ``a2a.read`` who can see the agent receives the card, including a card fetched with credentials.\nThe current card is returned unless ``version`` names an earlier applied version. A pending or rejected card is not returned.\n\nArgs:\n    agent_id (str): The ID of the agent.\n    request (Request): The FastAPI request object for token scope retrieval.\n    version (Optional[int]): Applied version to read instead of the current card.\n    db (Session): The database session used to interact with the data store.\n    user (str): The authenticated user making the request.\n\nReturns:\n    A2AStoredCardRead: The current stored card.\n\nRaises:\n    HTTPException: If the agent is not visible, or has no stored card.",
         "operationId": "get_a2a_agent_stored_card_v1_a2a__agent_id__stored_card_get",
+        "security": [
+          {
+            "ConfigurableHTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Agent Id"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Applied version to read instead of the current card",
+              "title": "Version"
+            },
+            "description": "Applied version to read instead of the current card"
+          },
+          {
+            "name": "jwt_token",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Jwt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/A2AStoredCardRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/a2a/{agent_id}/stored-card/versions": {
+      "get": {
+        "tags": [
+          "A2A Agents"
+        ],
+        "summary": "List A2A Agent Card Versions",
+        "description": "List the applied versions of the public Agent Card of a registered agent, newest first.\n\nArgs:\n    agent_id (str): The ID of the agent.\n    request (Request): The FastAPI request object for token scope retrieval.\n    db (Session): The database session used to interact with the data store.\n    user (str): The authenticated user making the request.\n\nReturns:\n    List[A2ACardVersionRead]: One summary per applied version, without the card document.\n\nRaises:\n    HTTPException: If the agent is not visible.",
+        "operationId": "list_a2a_agent_card_versions_v1_a2a__agent_id__stored_card_versions_get",
         "security": [
           {
             "ConfigurableHTTPBearer": []
@@ -9192,7 +9284,223 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/A2AStoredCardRead"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/A2ACardVersionRead"
+                  },
+                  "title": "Response List A2A Agent Card Versions V1 A2A  Agent Id  Stored Card Versions Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/a2a/{agent_id}/stored-card/pending": {
+      "get": {
+        "tags": [
+          "A2A Agents"
+        ],
+        "summary": "Get A2A Agent Pending Card",
+        "description": "Return the pending Agent Card beside the current card, with the dotted paths that differ.\n\nThe route needs ``a2a.update`` and agent ownership, like the apply and reject routes it supports.\n\nArgs:\n    agent_id (str): The ID of the agent.\n    request (Request): The FastAPI request object for token scope retrieval.\n    db (Session): The database session used to interact with the data store.\n    user (str): The authenticated user making the request.\n\nReturns:\n    A2APendingCardRead: The pending and current cards.\n\nRaises:\n    HTTPException: If the agent is not visible, the caller does not own it, or no card is pending.",
+        "operationId": "get_a2a_agent_pending_card_v1_a2a__agent_id__stored_card_pending_get",
+        "security": [
+          {
+            "ConfigurableHTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Agent Id"
+            }
+          },
+          {
+            "name": "jwt_token",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Jwt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/A2APendingCardRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/a2a/{agent_id}/card/apply": {
+      "post": {
+        "tags": [
+          "A2A Agents"
+        ],
+        "summary": "Apply A2A Agent Pending Card",
+        "description": "Apply the pending Agent Card: make it current and update the agent fields the gateway calls the agent with.\n\nThe agent name, auth type and credentials never change. An endpoint on another origin is refused when the agent has credentials.\n\nArgs:\n    agent_id (str): The ID of the agent.\n    decision (A2ACardDecisionRequest): The pending version the caller reviewed.\n    request (Request): The FastAPI request object for token scope retrieval.\n    db (Session): The database session used to interact with the data store.\n    user (str): The authenticated user making the request.\n\nReturns:\n    A2ACardDecisionResponse: The decision with the changed agent fields.\n\nRaises:\n    HTTPException: If the agent or pending card is not found, the version is stale, or the card cannot be applied.",
+        "operationId": "apply_a2a_agent_pending_card_v1_a2a__agent_id__card_apply_post",
+        "security": [
+          {
+            "ConfigurableHTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Agent Id"
+            }
+          },
+          {
+            "name": "jwt_token",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Jwt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/A2ACardDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/A2ACardDecisionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/a2a/{agent_id}/card/reject": {
+      "post": {
+        "tags": [
+          "A2A Agents"
+        ],
+        "summary": "Reject A2A Agent Pending Card",
+        "description": "Reject the pending Agent Card: keep the current card and mark the agent as drifted.\n\nArgs:\n    agent_id (str): The ID of the agent.\n    decision (A2ACardDecisionRequest): The pending version the caller reviewed.\n    request (Request): The FastAPI request object for token scope retrieval.\n    db (Session): The database session used to interact with the data store.\n    user (str): The authenticated user making the request.\n\nReturns:\n    A2ACardDecisionResponse: The decision.\n\nRaises:\n    HTTPException: If the agent or pending card is not found, or the version is stale.",
+        "operationId": "reject_a2a_agent_pending_card_v1_a2a__agent_id__card_reject_post",
+        "security": [
+          {
+            "ConfigurableHTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Agent Id"
+            }
+          },
+          {
+            "name": "jwt_token",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Jwt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/A2ACardDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/A2ACardDecisionResponse"
                 }
               }
             }
@@ -13714,7 +14022,7 @@
           "tokens"
         ],
         "summary": "Update Token",
-        "description": "Update an existing token.\n\nArgs:\n    token_id: Token ID to update\n    request: Token update request\n    current_user: Authenticated user from JWT\n    db: Database session\n\nReturns:\n    TokenResponse: Updated token details\n\nRaises:\n    HTTPException: If token not found or validation fails",
+        "description": "Update an existing token.\n\nDeactivating a token (``is_active=false``) revokes it. That requires the ``tokens.revoke``\npermission as well as ``tokens.update``. The scope of an issued token cannot be changed.\n\nArgs:\n    token_id: Token ID to update\n    request: Token update request\n    current_user: Authenticated user from JWT\n    db: Database session\n\nReturns:\n    TokenResponse: Updated token details\n\nRaises:\n    HTTPException: If the caller lacks ``tokens.revoke`` for a deactivation (403),\n        the token is not found (404), or validation fails (400)",
         "operationId": "update_token_v1_tokens__token_id__put",
         "security": [
           {
@@ -14284,7 +14592,7 @@
           "RBAC"
         ],
         "summary": "Create Role",
-        "description": "Create a new role.\n\nRequires admin permissions to create roles.\n\nArgs:\n    role_data: Role creation data\n    user: Current authenticated user\n    db: Database session\n\nReturns:\n    RoleResponse: Created role details\n\nRaises:\n    HTTPException: If role creation fails\n\nExamples:\n    >>> import asyncio\n    >>> asyncio.iscoroutinefunction(create_role)\n    True",
+        "description": "Create a new role.\n\nRequires `admin.user_management` and every permission the new role grants.\n\nArgs:\n    role_data: Role creation data\n    user: Current authenticated user\n    db: Database session\n\nReturns:\n    RoleResponse: Created role details\n\nRaises:\n    HTTPException: If role creation fails\n\nExamples:\n    >>> import asyncio\n    >>> asyncio.iscoroutinefunction(create_role)\n    True",
         "operationId": "create_role_v1_rbac_roles_post",
         "security": [
           {
@@ -34349,6 +34657,9 @@
               }
             }
           },
+          "403": {
+            "description": "Caller cannot apply the requested gateway configuration"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -34578,6 +34889,9 @@
               }
             }
           },
+          "403": {
+            "description": "Caller cannot apply the requested gateway configuration"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -34713,6 +35027,9 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Caller cannot apply the requested gateway configuration"
           },
           "422": {
             "description": "Validation Error",
@@ -35744,7 +36061,7 @@
           "Servers"
         ],
         "summary": "Set Server State",
-        "description": "Sets the status of a server (activate or deactivate).\n\nArgs:\n    server_id (str): The ID of the server to set state for.\n    activate (bool): Whether to activate or deactivate the server.\n    db (Session): The database session used to interact with the data store.\n    user (str): The authenticated user making the request.\n\nReturns:\n    ServerRead: The server object after the status change.\n\nRaises:\n    HTTPException: If the server is not found or there is an error.",
+        "description": "Sets the status of a server (activate or deactivate).\n\nArgs:\n    server_id (str): The ID of the server to set state for.\n    request: Current request.\n    activate (bool): Whether to activate or deactivate the server.\n    db (Session): The database session used to interact with the data store.\n    user (str): The authenticated user making the request.\n\nReturns:\n    ServerRead: The server object after the status change.\n\nRaises:\n    HTTPException: If the server is not found or there is an error.",
         "operationId": "set_server_state_v1_virtual_servers__server_id__state_post",
         "security": [
           {
@@ -35818,7 +36135,7 @@
           "Servers"
         ],
         "summary": "Toggle Server Status",
-        "description": "DEPRECATED: Use /state endpoint instead. This endpoint will be removed in a future release.\n\nSets the status of a server (activate or deactivate).\n\nArgs:\n    server_id: The server ID.\n    activate: Whether to activate (True) or deactivate (False) the server.\n    db: Database session.\n    user: Authenticated user context.\n\nReturns:\n    The updated server.",
+        "description": "DEPRECATED: Use /state endpoint instead. This endpoint will be removed in a future release.\n\nSets the status of a server (activate or deactivate).\n\nArgs:\n    server_id: The server ID.\n    request: Current request.\n    activate: Whether to activate (True) or deactivate (False) the server.\n    db: Database session.\n    user: Authenticated user context.\n\nReturns:\n    The updated server.",
         "operationId": "toggle_server_status_v1_virtual_servers__server_id__toggle_post",
         "deprecated": true,
         "security": [
@@ -40206,6 +40523,17 @@
         "description": "Response for GET /v1/a2a-agents/{team_id}/plugin-bindings.",
         "nullable": true
       },
+      "A2AAgentPluginBindingMode": {
+        "type": "string",
+        "enum": [
+          "enforce",
+          "enforce_ignore_error",
+          "permissive",
+          "disabled"
+        ],
+        "title": "A2AAgentPluginBindingMode",
+        "description": "A2A plugin binding modes that the runtime can actually apply.\n\nOnly the four keys in ``_LEGACY_MODE_TO_PLUGIN_MODE`` are accepted. The\nwider ``PluginBindingMode`` vocabulary includes values the A2A path maps\nto ``mode=None``, which is the failure issue #7590 describes."
+      },
       "A2AAgentPluginBindingRequest": {
         "properties": {
           "agentName": {
@@ -40223,15 +40551,16 @@
             "description": "Plugin identifier"
           },
           "mode": {
-            "type": "string",
-            "title": "Mode",
-            "description": "Plugin execution mode",
+            "$ref": "#/components/schemas/A2AAgentPluginBindingMode",
+            "description": "Execution mode: enforce, enforce_ignore_error, permissive, or disabled",
             "default": "enforce"
           },
           "priority": {
             "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 1.0,
             "title": "Priority",
-            "description": "Execution priority",
+            "description": "Execution priority; lower numbers run first",
             "default": 50
           },
           "config": {
@@ -40243,7 +40572,12 @@
           "onError": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "enum": [
+                  "fail",
+                  "ignore",
+                  "disable"
+                ]
               },
               {
                 "type": "null"
@@ -40259,7 +40593,7 @@
           "pluginId"
         ],
         "title": "A2AAgentPluginBindingRequest",
-        "description": "Request schema for creating/updating A2A agent plugin bindings.\n\nAttributes:\n    agent_name: Agent name (or \"*\" for team-wide policies).\n    plugin_id: Plugin identifier.\n    mode: Plugin execution mode (enforce, detect).\n    priority: Execution priority (lower runs first).\n    config: Plugin-specific configuration.\n    on_error: Error handling policy (fail, ignore, disable).",
+        "description": "Request schema for creating/updating A2A agent plugin bindings.\n\nAttributes:\n    agent_name: Agent name (or \"*\" for team-wide policies).\n    plugin_id: Plugin identifier.\n    mode: Plugin execution mode (the four values mapped at runtime).\n    priority: Execution priority (1-1000; lower runs first).\n    config: Plugin-specific configuration.\n    on_error: Error handling policy (fail, ignore, disable).",
         "nullable": true
       },
       "A2AAgentPluginBindingResponse": {
@@ -40464,6 +40798,18 @@
             "title": "Skills",
             "description": "Skills the agent advertises; falls back to capabilities.skills for older agents"
           },
+          "cardVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cardversion",
+            "description": "Highest stored Agent Card version for this agent across every card kind (public and extended) and status, or null when no card is stored. This can differ from the public card version returned by GET /a2a/{id}/stored-card."
+          },
           "config": {
             "additionalProperties": true,
             "type": "object",
@@ -40476,6 +40822,18 @@
           "reachable": {
             "type": "boolean",
             "title": "Reachable"
+          },
+          "drifted": {
+            "type": "boolean",
+            "title": "Drifted",
+            "description": "True when the remote Agent Card differs from the card the agent runs on and the change was rejected",
+            "default": false
+          },
+          "unverified": {
+            "type": "boolean",
+            "title": "Unverified",
+            "description": "True when the agent has a credential that no accepted extended card request has checked",
+            "default": false
           },
           "createdAt": {
             "type": "string",
@@ -40926,7 +41284,7 @@
           "lastInteraction"
         ],
         "title": "A2AAgentRead",
-        "description": "Schema for reading A2A agent information.\n\nIncludes all agent fields plus:\n- Database ID\n- Slug\n- Creation/update timestamps\n- Enabled/reachable status\n- Metrics\n- Authentication type: basic, bearer, authheaders, oauth, query_param\n- Authentication value: username/password or token or custom headers\n- OAuth configuration for OAuth 2.0 authentication\n- Query parameter authentication (key name and masked value)\n\nAuto Populated fields:\n- Authentication username: for basic auth\n- Authentication password: for basic auth\n- Authentication token: for bearer auth\n- Authentication header key: for authheaders auth\n- Authentication header value: for authheaders auth\n- Query param key: for query_param auth\n- Query param value (masked): for query_param auth",
+        "description": "Schema for reading A2A agent information.\n\nIncludes all agent fields plus:\n- Database ID\n- Slug\n- Creation/update timestamps\n- Enabled/reachable status\n- Metrics\n- Stored Agent Card version (card_version): the highest version in a2a_agent_cards for the agent across every card kind (public and extended) and status, or null when no card is stored\n- Authentication type: basic, bearer, authheaders, oauth, query_param\n- Authentication value: username/password or token or custom headers\n- OAuth configuration for OAuth 2.0 authentication\n- Query parameter authentication (key name and masked value)\n\nAuto Populated fields:\n- Authentication username: for basic auth\n- Authentication password: for basic auth\n- Authentication token: for bearer auth\n- Authentication header key: for authheaders auth\n- Authentication header value: for authheaders auth\n- Query param key: for query_param auth\n- Query param value (masked): for query_param auth",
         "nullable": true
       },
       "A2AAgentSkill": {
@@ -41379,6 +41737,71 @@
         "description": "Schema for updating an existing A2A agent.\n\nSimilar to A2AAgentCreate but all fields are optional to allow partial updates.",
         "nullable": true
       },
+      "A2ACardDecisionRequest": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version",
+            "description": "Pending version the caller reviewed. A newer pending version makes the call fail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "title": "A2ACardDecisionRequest",
+        "description": "Decision on the pending Agent Card version.",
+        "nullable": true
+      },
+      "A2ACardDecisionResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "applied",
+              "rejected"
+            ],
+            "title": "Status",
+            "description": "Decision taken"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version",
+            "description": "Version the decision applies to"
+          },
+          "drifted": {
+            "type": "boolean",
+            "title": "Drifted",
+            "description": "Agent drift flag after the decision"
+          },
+          "appliedFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Appliedfields",
+            "description": "Agent fields changed by applying the card"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "description": "Card changes applying did not map onto the agent"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "version",
+          "drifted"
+        ],
+        "title": "A2ACardDecisionResponse",
+        "description": "Outcome of applying or rejecting a pending Agent Card version.",
+        "nullable": true
+      },
       "A2ACardRefreshRequest": {
         "properties": {
           "baseUrl": {
@@ -41422,16 +41845,28 @@
             "type": "string",
             "enum": [
               "unchanged",
-              "updated",
+              "pending",
               "created"
             ],
             "title": "Status",
-            "description": "Card unchanged, stored as the next version, or stored as the first version"
+            "description": "Card unchanged, a changed card stored as a pending version, or the first card stored and applied"
           },
           "version": {
             "type": "integer",
             "title": "Version",
-            "description": "Current stored card version after the call"
+            "description": "Current applied card version after the call"
+          },
+          "pendingVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pendingversion",
+            "description": "Version waiting for apply or reject, when status is pending"
           },
           "changedKeys": {
             "items": {
@@ -41439,7 +41874,13 @@
             },
             "type": "array",
             "title": "Changedkeys",
-            "description": "Top-level card keys that differ from the previous version"
+            "description": "Dotted card paths that differ from the current card, for example capabilities.streaming"
+          },
+          "drifted": {
+            "type": "boolean",
+            "title": "Drifted",
+            "description": "True when the remote card differs from the card the agent runs on and the change was rejected",
+            "default": false
           },
           "sourceUrl": {
             "type": "string",
@@ -41462,6 +41903,60 @@
         ],
         "title": "A2ACardRefreshResponse",
         "description": "Outcome of re-fetching the Agent Card of a registered agent.",
+        "nullable": true
+      },
+      "A2ACardVersionRead": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "title": "Version",
+            "description": "Stored card version"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "applied",
+              "pending",
+              "rejected",
+              "superseded"
+            ],
+            "title": "Status",
+            "description": "Version status"
+          },
+          "sourceUrl": {
+            "type": "string",
+            "title": "Sourceurl",
+            "description": "URL the card was fetched from"
+          },
+          "fetchedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Fetchedat",
+            "description": "When the card was fetched"
+          },
+          "checkedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkedat",
+            "description": "When a re-fetch last found this card unchanged"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "status",
+          "sourceUrl",
+          "fetchedAt"
+        ],
+        "title": "A2ACardVersionRead",
+        "description": "One stored version of the public Agent Card, without the card document.",
         "nullable": true
       },
       "A2AFetchCardRequest": {
@@ -41784,6 +42279,40 @@
         "title": "A2AJsonRpcResponse",
         "description": "Schema for ``POST /v1/a2a/{agent_name}/jsonrpc``.\n\nThis passthrough always answers with a JSON-RPC envelope: an agent document that\nalready carries ``jsonrpc`` is returned unchanged, otherwise the agent's response is\nwrapped as ``{\"jsonrpc\": \"2.0\", \"result\": ...}``. ``id`` is only present when the\nrequest had one. The gateway's own JSON-RPC error replies are returned as explicit\nresponses with a non-2xx status, so they bypass this model.\n\nIts fields deliberately match :class:`A2AInvokeResponse`; the separate class\nname provides a distinct OpenAPI component for this route."
       },
+      "A2APendingCardRead": {
+        "properties": {
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/A2AStoredCardRead"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Current applied card, or null when the agent has none"
+          },
+          "pending": {
+            "$ref": "#/components/schemas/A2AStoredCardRead",
+            "description": "Card waiting for apply or reject"
+          },
+          "changedKeys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Changedkeys",
+            "description": "Dotted card paths where the pending card differs from the current card"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pending"
+        ],
+        "title": "A2APendingCardRead",
+        "description": "A pending Agent Card beside the current one, with the paths that differ.",
+        "nullable": true
+      },
       "A2APushNotificationConfigRequest": {
         "properties": {
           "webhook_url": {
@@ -41844,6 +42373,18 @@
             "title": "Kind",
             "description": "public for the card read without credentials, extended for the authenticated extended card",
             "default": "public"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "applied",
+              "pending",
+              "rejected",
+              "superseded"
+            ],
+            "title": "Status",
+            "description": "applied cards are current or earlier versions. A pending card waits for apply or reject",
+            "default": "applied"
           },
           "card": {
             "additionalProperties": true,
@@ -45509,7 +46050,7 @@
               }
             ],
             "title": "Clientcert",
-            "description": "Client TLS certificate for mTLS authentication"
+            "description": "Client TLS certificate as inline PEM, or a filesystem reference for platform administrators"
           },
           "clientKey": {
             "anyOf": [
@@ -45521,7 +46062,7 @@
               }
             ],
             "title": "Clientkey",
-            "description": "Client TLS key for mTLS authentication"
+            "description": "Client TLS key as inline PEM, or a filesystem reference for platform administrators"
           },
           "refreshIntervalSeconds": {
             "anyOf": [
@@ -46268,7 +46809,7 @@
               }
             ],
             "title": "Clientcert",
-            "description": "Client TLS certificate for mTLS authentication"
+            "description": "Client TLS certificate as inline PEM or a filesystem reference"
           },
           "clientKey": {
             "anyOf": [
@@ -46280,7 +46821,7 @@
               }
             ],
             "title": "Clientkey",
-            "description": "Client TLS key for mTLS authentication"
+            "description": "Masked client TLS key when configured"
           },
           "authType": {
             "anyOf": [
@@ -47400,7 +47941,7 @@
               }
             ],
             "title": "Clientcert",
-            "description": "Client TLS certificate for mTLS gateway authentication"
+            "description": "Client TLS certificate as inline PEM, or a filesystem reference for platform administrators"
           },
           "clientKey": {
             "anyOf": [
@@ -47412,7 +47953,7 @@
               }
             ],
             "title": "Clientkey",
-            "description": "Client TLS key for mTLS gateway authentication"
+            "description": "Client TLS key as inline PEM, or a filesystem reference for platform administrators"
           },
           "identityPropagation": {
             "anyOf": [
@@ -49907,6 +50448,11 @@
             },
             "type": "array",
             "title": "P99"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
           }
         },
         "type": "object",
@@ -55509,6 +56055,11 @@
             },
             "type": "array",
             "title": "Error Count"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
           }
         },
         "type": "object",
@@ -55600,7 +56151,7 @@
           "is_active": {
             "type": "boolean",
             "title": "Is Active",
-            "description": "Token active status",
+            "description": "Must be true. A token cannot be created in an inactive state.",
             "default": true
           },
           "user_email": {
@@ -55622,7 +56173,7 @@
           "name"
         ],
         "title": "TokenCreateRequest",
-        "description": "Schema for creating a new API token.\n\nAttributes:\n    name: Human-readable token name\n    description: Optional token description\n    expires_in_days: Optional expiry in days\n    scope: Optional token scoping configuration\n    tags: Optional organizational tags\n    team_id: Optional team ID for team-scoped tokens\n    is_active: Token active status (defaults to True)\n    user_email: Optional email of user to create token for (admin only)\n\nExamples:\n    >>> request = TokenCreateRequest(\n    ...     name=\"Production Access\",\n    ...     description=\"Read-only production access\",\n    ...     expires_in_days=30,\n    ...     tags=[\"production\", \"readonly\"]\n    ... )\n    >>> request.name\n    'Production Access'"
+        "description": "Schema for creating a new API token.\n\nAttributes:\n    name: Human-readable token name\n    description: Optional token description\n    expires_in_days: Optional expiry in days\n    scope: Optional token scoping configuration\n    tags: Optional organizational tags\n    team_id: Optional team ID for team-scoped tokens\n    is_active: Must be True (the default). A token cannot be created in an inactive state.\n    user_email: Optional email of user to create token for (admin only)\n\nExamples:\n    >>> request = TokenCreateRequest(\n    ...     name=\"Production Access\",\n    ...     description=\"Read-only production access\",\n    ...     expires_in_days=30,\n    ...     tags=[\"production\", \"readonly\"]\n    ... )\n    >>> request.name\n    'Production Access'"
       },
       "TokenCreateResponse": {
         "properties": {
@@ -55989,7 +56540,7 @@
                 "type": "null"
               }
             ],
-            "description": "New token scoping configuration"
+            "description": "Token scoping configuration. Must match the scope the token was issued with. The scope of an issued token cannot be changed, and that includes usage limits."
           },
           "tags": {
             "anyOf": [
@@ -56026,12 +56577,12 @@
               }
             ],
             "title": "Is Active",
-            "description": "New token active status"
+            "description": "Set to false to deactivate (revoke) the token. Requires the tokens.revoke permission. Deactivation is permanent; a deactivated token cannot be reactivated."
           }
         },
         "type": "object",
         "title": "TokenUpdateRequest",
-        "description": "Schema for updating an existing API token.\n\nAttributes:\n    name: New token name\n    description: New token description\n    scope: New token scoping configuration\n    tags: New organizational tags\n    is_active: New token active status\n\nExamples:\n    >>> request = TokenUpdateRequest(\n    ...     name=\"Updated Token Name\",\n    ...     description=\"Updated description\"\n    ... )\n    >>> request.name\n    'Updated Token Name'"
+        "description": "Schema for updating an existing API token.\n\nAttributes:\n    name: New token name\n    description: New token description\n    scope: Token scoping configuration. Must match the scope the token was issued with. Every scope\n        field, including usage limits, is fixed once issued.\n    tags: New organizational tags\n    is_active: Set to false to deactivate (revoke) the token. Deactivation is permanent and requires\n        the ``tokens.revoke`` permission as well as ``tokens.update``.\n\nExamples:\n    >>> request = TokenUpdateRequest(\n    ...     name=\"Updated Token Name\",\n    ...     description=\"Updated description\"\n    ... )\n    >>> request.name\n    'Updated Token Name'"
       },
       "TokenUsageStatsResponse": {
         "properties": {
@@ -56161,11 +56712,6 @@
       },
       "ToolCreate": {
         "properties": {
-          "allow_auto": {
-            "type": "boolean",
-            "title": "Allow Auto",
-            "default": false
-          },
           "name": {
             "type": "string",
             "title": "Name",
