@@ -174,16 +174,17 @@ describe("AgentTasksTab", () => {
     expect(seen).toEqual(expect.arrayContaining(["failed", "rejected"]));
   });
 
-  it("keeps the page-size select, and its focus, while the list reloads", async () => {
-    server.use(serveTasks([task("t1", "working")]));
+  it("keeps the toolbar, and the filter's focus, while the list reloads", async () => {
+    server.use(serveTasks([task("t1", "working"), task("t2", "input-required")]));
     renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
     await screen.findByText("Task running", { selector: "p" });
-    const select = screen.getByLabelText("Per page:");
-    select.focus();
-    await userEvent.selectOptions(select, "25");
-    await screen.findByText("Task running", { selector: "p" });
-    expect(screen.getByLabelText("Per page:")).toBe(select);
-    expect(select).toHaveFocus();
+    const search = screen.getByRole("searchbox");
+    const waiting = screen.getByRole("tab", { name: /Require input/ });
+
+    await userEvent.click(waiting);
+    await screen.findByText("Input required", { selector: "p" });
+    expect(screen.getByRole("searchbox")).toBe(search);
+    expect(waiting).toHaveFocus();
   });
 
   it("gives every task's Dismiss button its own name, and puts each tab's results in a panel", async () => {
@@ -229,7 +230,7 @@ describe("AgentTasksTab", () => {
     expect(screen.queryByRole("button", { name: "Load more tasks" })).not.toBeInTheDocument();
   });
 
-  it("asks for the chosen page size and starts again from the first page", async () => {
+  it("reads a fixed page size, with no control to change it", async () => {
     const sizes: Array<string | null> = [];
     server.use(
       http.get(TASKS_URL, ({ request }) => {
@@ -239,8 +240,23 @@ describe("AgentTasksTab", () => {
     );
     renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
     await screen.findByText("Task running", { selector: "p" });
-    await userEvent.selectOptions(screen.getByLabelText("Per page:"), "50");
-    await waitFor(() => expect(sizes).toEqual(["10", "50"]));
+    expect(sizes).toEqual(["25"]);
+    expect(screen.queryByLabelText("Per page:")).not.toBeInTheDocument();
+  });
+
+  it("counts the rows the filter leaves, not every row read", async () => {
+    server.use(
+      http.get(TASKS_URL, () =>
+        HttpResponse.json({
+          tasks: [task("t1", "working"), task("t2", "failed"), task("t3", "completed")],
+          nextPageToken: "",
+        }),
+      ),
+    );
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
+    expect(await screen.findByText("Showing 3 tasks")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: /Errors/ }));
+    expect(screen.getByText("Showing 1 task")).toBeInTheDocument();
   });
 
   it("cancels a task after confirming, and says the agent continues", async () => {
