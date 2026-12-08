@@ -10,7 +10,7 @@ vi.mock("sonner", () => ({
 }));
 
 vi.mock("@/api/resources", () => ({
-  resourcesApi: { test: vi.fn() },
+  resourcesApi: { test: vi.fn(), readThroughServer: vi.fn() },
 }));
 
 beforeEach(() => {
@@ -279,6 +279,38 @@ describe("useResourcePreview", () => {
     expect(resourcesApi.test).toHaveBeenCalledTimes(1);
   });
 
+  it("settles every caller when rapid runs are debounced", async () => {
+    vi.mocked(resourcesApi.test).mockResolvedValue({ content: { text: "hello" }, status: 200 });
+    const { result } = setup();
+
+    await act(async () => {
+      await Promise.all([result.current.run(), result.current.run(), result.current.run()]);
+    });
+
+    expect(resourcesApi.test).toHaveBeenCalledOnce();
+  });
+
+  it.each(["reset", "URI change", "unmount"])(
+    "settles a queued run cancelled by %s without sending a request",
+    async (cancel) => {
+      const { result, rerender, unmount } = renderHook(({ uri }) => useResourcePreview(uri), {
+        initialProps: { uri: "res://a" },
+        wrapper: ({ children }) => <I18nProvider>{children}</I18nProvider>,
+      });
+      let pending!: Promise<void>;
+      act(() => {
+        pending = result.current.run();
+      });
+
+      if (cancel === "reset") act(() => result.current.reset());
+      else if (cancel === "URI change") rerender({ uri: "res://b" });
+      else unmount();
+
+      await pending;
+      expect(resourcesApi.test).not.toHaveBeenCalled();
+    },
+  );
+
   it("reset() aborts an in-flight request and clears isLoading", async () => {
     let capturedSignal: AbortSignal | undefined;
     let resolve: ((v: { content: { text: string }; status: number }) => void) | undefined;
@@ -309,5 +341,83 @@ describe("useResourcePreview", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(result.current.result).toBeNull();
     expect(result.current.hasRun).toBe(false);
+  });
+});
+
+describe("server-scoped resource reads", () => {
+  const wrapper = ({ children }: { children: React.ReactNode }) => (
+    <I18nProvider>{children}</I18nProvider>
+  );
+
+  it("uses the scoped API and retains multiple contents", async () => {
+    const content = { text: "read through the server", mimeType: "text/plain" };
+    vi.mocked(resourcesApi.readThroughServer).mockResolvedValue({
+      content,
+      contents: [content],
+      status: 200,
+    });
+    const { result } = renderHook(() => useResourcePreview("res://a", { serverId: "vs-1" }), {
+      wrapper,
+    });
+    await act(async () => {
+      await result.current.run();
+    });
+    expect(resourcesApi.readThroughServer).toHaveBeenCalledWith(
+      "vs-1",
+      "res://a",
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(resourcesApi.test).not.toHaveBeenCalled();
+    expect(result.current.result?.contents).toEqual([content]);
+  });
+
+  it("aborts an old server read and ignores its late result", async () => {
+    let signal: AbortSignal | undefined;
+    let finish!: (value: Awaited<ReturnType<typeof resourcesApi.readThroughServer>>) => void;
+    vi.mocked(resourcesApi.readThroughServer).mockImplementation((_server, _uri, options) => {
+      signal = options?.signal;
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    });
+    const { result, rerender } = renderHook(
+      ({ serverId }) => useResourcePreview("res://a", { serverId }),
+      { initialProps: { serverId: "vs-1" }, wrapper },
+    );
+    act(() => {
+      void result.current.run();
+    });
+    await waitFor(() => expect(resourcesApi.readThroughServer).toHaveBeenCalledOnce());
+    rerender({ serverId: "vs-2" });
+    expect(signal?.aborted).toBe(true);
+    await act(async () => {
+      finish({ content: { text: "stale" }, contents: [{ text: "stale" }], status: 200 });
+    });
+    expect(result.current.result).toBeNull();
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it("blocks reads when unavailable and aborts when access is revoked", async () => {
+    let signal: AbortSignal | undefined;
+    vi.mocked(resourcesApi.readThroughServer).mockImplementation((_server, _uri, options) => {
+      signal = options?.signal;
+      return new Promise(() => {});
+    });
+    const { result, rerender } = renderHook(
+      ({ enabled }) => useResourcePreview("res://a", { serverId: "vs-1", enabled }),
+      { initialProps: { enabled: false }, wrapper },
+    );
+    await act(async () => {
+      await result.current.run();
+    });
+    expect(resourcesApi.readThroughServer).not.toHaveBeenCalled();
+    rerender({ enabled: true });
+    act(() => {
+      void result.current.run();
+    });
+    await waitFor(() => expect(resourcesApi.readThroughServer).toHaveBeenCalledOnce());
+    rerender({ enabled: false });
+    expect(signal?.aborted).toBe(true);
+    expect(result.current.isLoading).toBe(false);
   });
 });

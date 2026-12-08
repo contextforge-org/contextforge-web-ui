@@ -2,7 +2,8 @@
  * Resources API service
  */
 
-import { api } from "./client";
+import { api, ApiError } from "./client";
+import { z } from "zod";
 import type { ResourceCreate, ResourceRead, ResourceUpdate } from "@/generated/types";
 
 /**
@@ -68,7 +69,68 @@ function encodeResourceTestUri(uri: string): string {
   return encodeURI(uri).replace(/[?#]/g, (ch) => (ch === "?" ? "%3F" : "%23"));
 }
 
+export interface ResourceReadResult extends ResourceTestResult {
+  contents: ResourceTestContent[];
+}
+
+// Validate the fields consumed by the renderer before accepting an RPC payload.
+const resourceReadResultSchema = z.object({
+  contents: z
+    .array(
+      z
+        .object({
+          uri: z.string().optional(),
+          mimeType: z.string().nullish(),
+          mime_type: z.string().nullish(),
+          text: z.string().nullish(),
+          blob: z.string().nullish(),
+          size: z.number().nonnegative().nullish(),
+        })
+        .passthrough()
+        .refine((content) => typeof content.text === "string" || typeof content.blob === "string"),
+    )
+    .nonempty(),
+});
+
 export const resourcesApi = {
+  readThroughServer: (
+    serverId: string,
+    uri: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ResourceReadResult> => {
+    if (!serverId.trim()) throw new Error("A virtual server ID is required");
+    if (!uri.trim()) throw new Error("Invalid resource URI");
+    return api
+      .postWithMeta<{
+        result?: unknown;
+        error?: { code: number; message: string };
+      }>(
+        "/rpc",
+        {
+          jsonrpc: "2.0",
+          id: `resource-read-${Date.now()}`,
+          method: "resources/read",
+          params: { uri, server_id: serverId },
+        },
+        { signal: options.signal },
+      )
+      .then(({ data, status }) => {
+        if (data?.error) {
+          throw new ApiError(status, { detail: data.error.message }, data.error.message);
+        }
+        const parsed = resourceReadResultSchema.safeParse(data?.result);
+        if (!parsed.success) {
+          throw new ApiError(
+            status,
+            { detail: "Malformed resource read response" },
+            "Malformed resource read response",
+          );
+        }
+        const { contents } = parsed.data;
+        return { content: contents[0], contents, status };
+      });
+  },
+
   /**
    * Create a new resource
    */

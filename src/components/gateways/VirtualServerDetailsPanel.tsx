@@ -36,6 +36,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { TruncatedText } from "@/components/ui/truncated-text";
 import { TruncatedMiddleText, getTruncatedMiddle } from "@/components/ui/truncated-middle-text";
+import { ResourcePreviewPane } from "@/components/resources/ResourceTryItTab";
 import { ToolTryItTab } from "@/components/tools/ToolTryItTab";
 import { ConfirmDialog } from "@/components/servers/ConfirmDialog";
 import { cn } from "@/lib/utils";
@@ -82,8 +83,10 @@ interface Resource {
   name: string;
   title?: string;
   uri: string;
-  gatewayId?: string;
-  gateway_id?: string;
+  uriTemplate?: string | null;
+  uri_template?: string | null;
+  gatewayId?: string | null;
+  gateway_id?: string | null;
   enabled?: boolean;
 }
 
@@ -195,7 +198,10 @@ export function VirtualServerDetailsPanel({
   const notSyncedYet = intl.formatMessage({ id: "gateways.card.notSyncedYet" });
   const tags = (server?.tags ?? []).map((tag, index) => getTagDisplay(tag, index, tagFallback));
   const [topTab, setTopTab] = useState<TopTab>("test");
-  const [selectedTestToolId, setSelectedTestToolId] = useState<string | null>(null);
+  const [selectedTest, setSelectedTest] = useState<{
+    type: "tools" | "resources";
+    id: string;
+  } | null>(null);
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
   const [componentFilter, setComponentFilter] = useState<ComponentFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -205,11 +211,11 @@ export function VirtualServerDetailsPanel({
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const toolTestHeadingRef = useRef<HTMLHeadingElement>(null);
-  const focusedToolTestIdRef = useRef<string | null>(null);
-  const returnToToolActionsIdRef = useRef<string | null>(null);
-  const restoreToolActionsFocusRef = useRef(false);
-  const openingToolTestRef = useRef(false);
+  const componentTestHeadingRef = useRef<HTMLHeadingElement>(null);
+  const focusedTestIdRef = useRef<string | null>(null);
+  const returnToActionsIdRef = useRef<string | null>(null);
+  const restoreActionsFocusRef = useRef(false);
+  const openingTestRef = useRef(false);
   const headingId = useMemo(() => `server-details-heading-${server?.id ?? "none"}`, [server?.id]);
 
   const getComponentLabel = useCallback(
@@ -306,7 +312,7 @@ export function VirtualServerDetailsPanel({
 
   // There is no per-server agents endpoint, so list the visible agents and keep the associated ones.
   const associatedAgentIds = server?.associatedA2aAgents;
-  const { hasPermission, permissionsLoading } = useAuth();
+  const { hasPermission, permissionsLoading, permissionsError } = useAuth();
   const canReadAgents = !permissionsLoading && hasPermission("a2a.read");
   const {
     data: agentsData,
@@ -350,6 +356,19 @@ export function VirtualServerDetailsPanel({
       ...fetchedAgents,
     ];
   }, [fetchedTools, resourcesData, promptsData, fetchedAgents]);
+
+  const fetchedResourcesById = useMemo(
+    () =>
+      new Map(
+        fetchedComponents
+          .filter(
+            (component): component is Resource & { type: "resources" } =>
+              component.type === "resources",
+          )
+          .map((resource) => [resource.id, resource]),
+      ),
+    [fetchedComponents],
+  );
 
   const fallbackComponents = useMemo((): ComponentWithType[] => {
     if (!server) return [];
@@ -480,18 +499,25 @@ export function VirtualServerDetailsPanel({
   );
 
   const sourcesPath = useMemo(() => {
-    const params = new URLSearchParams({ limit: "100", include_inactive: "true" });
+    const params = new URLSearchParams({ limit: "0", include_inactive: "true" });
     return `/v1/mcp-servers?${params}`;
   }, []);
 
-  const { data: sourcesData } = useQuery<MCPServersResponse | MCPServer[]>(sourcesPath, {
+  const {
+    data: sourcesData,
+    isLoading: sourcesLoading,
+    error: sourcesError,
+  } = useQuery<MCPServersResponse | MCPServer[]>(sourcesPath, {
     enabled: fetchEnabled && sourceIds.length > 0,
   });
 
+  const sourcesById = useMemo(
+    () => new Map(getMCPServers(sourcesData).map((source) => [source.id, source])),
+    [sourcesData],
+  );
   const sourceTabs = useMemo(() => {
-    const serverById = new Map(getMCPServers(sourcesData).map((source) => [source.id, source]));
     return sourceIds.map((id) => {
-      const source = serverById.get(id);
+      const source = sourcesById.get(id);
       if (source?.name) {
         return {
           id,
@@ -503,42 +529,69 @@ export function VirtualServerDetailsPanel({
       const { display, isTruncated } = getTruncatedMiddle(id, 32);
       return { id, label: display, isTruncated, fullValue: id };
     });
-  }, [sourceIds, sourcesData]);
+  }, [sourceIds, sourcesById]);
 
   const componentsLoading = toolsLoading || resourcesLoading || promptsLoading || agentsLoading;
-  const selectedTestTool = useMemo(
-    () => (selectedTestToolId ? (fetchedToolsById.get(selectedTestToolId) ?? null) : null),
-    [fetchedToolsById, selectedTestToolId],
-  );
+  const selectedTestTool =
+    selectedTest?.type === "tools" ? fetchedToolsById.get(selectedTest.id) : null;
+  const selectedTestResource =
+    selectedTest?.type === "resources" ? fetchedResourcesById.get(selectedTest.id) : null;
+  const selectedTestComponent = selectedTestTool ?? selectedTestResource;
+  const getResourceReadUnavailableReason = (resource: Resource): string | undefined => {
+    const message = (reason: string) =>
+      intl.formatMessage({ id: `resources.details.read.unavailable.${reason}` });
+    if (permissionsLoading) return message("checking");
+    if (permissionsError) return message("permissions");
+    if (!hasPermission("resources.read")) return message("permission");
+    if (!hasPermission("servers.use")) return message("serverPermission");
+    if (!server?.enabled) return message("serverDisabled");
+    if (resource.enabled === false) return message("disabled");
+    if (resource.enabled !== true) return message("metadata");
+    if (!resource.uri?.trim()) return message("metadata");
+    const gatewayId = resource.gatewayId ?? resource.gateway_id;
+    if (gatewayId === undefined || gatewayId === null) return;
+    if (!gatewayId.trim()) return message("metadata");
+    if (sourcesLoading) return message("checking");
+    const source = sourcesById.get(gatewayId);
+    if (sourcesError || !source) return message("metadata");
+    if (!source.enabled) return message("sourceDisabled");
+    if (!source.reachable) return message("unreachable");
+  };
+  const getResourceSourceLabel = (resource: Resource) => {
+    const gatewayId = resource.gatewayId ?? resource.gateway_id;
+    return gatewayId
+      ? (sourcesById.get(gatewayId)?.name ?? gatewayId)
+      : intl.formatMessage({ id: "resources.details.read.localSource" });
+  };
 
   useEffect(() => {
     if (!open) return;
-    if (selectedTestTool) {
-      if (focusedToolTestIdRef.current !== selectedTestTool.id) {
-        focusedToolTestIdRef.current = selectedTestTool.id;
-        toolTestHeadingRef.current?.focus();
+    if (selectedTestComponent && selectedTest) {
+      const key = `${selectedTest.type}-${selectedTest.id}`;
+      if (focusedTestIdRef.current !== key) {
+        focusedTestIdRef.current = key;
+        componentTestHeadingRef.current?.focus();
       }
     } else {
-      focusedToolTestIdRef.current = null;
-      if (!restoreToolActionsFocusRef.current) return;
-      restoreToolActionsFocusRef.current = false;
-      const trigger = returnToToolActionsIdRef.current
-        ? document.getElementById(returnToToolActionsIdRef.current)
+      focusedTestIdRef.current = null;
+      if (!restoreActionsFocusRef.current) return;
+      restoreActionsFocusRef.current = false;
+      const trigger = returnToActionsIdRef.current
+        ? document.getElementById(returnToActionsIdRef.current)
         : null;
-      (trigger ?? document.getElementById("tab-tools"))?.focus();
-      returnToToolActionsIdRef.current = null;
+      (trigger ?? document.getElementById("tab-all"))?.focus();
+      returnToActionsIdRef.current = null;
     }
-  }, [open, selectedTestTool]);
+  }, [open, selectedTestComponent, selectedTest]);
 
-  // Reset tab, filter and search when the panel opens or the selected server changes.
   useEffect(() => {
     if (!open) return;
     setTopTab("test");
-    setSelectedTestToolId(null);
-    focusedToolTestIdRef.current = null;
-    returnToToolActionsIdRef.current = null;
-    restoreToolActionsFocusRef.current = false;
-    openingToolTestRef.current = false;
+    setSelectedTest(null);
+    focusedTestIdRef.current = null;
+    returnToActionsIdRef.current = null;
+    restoreActionsFocusRef.current = false;
+    openingTestRef.current = false;
     setSourceFilter("all");
     setComponentFilter("all");
     setSearchQuery("");
@@ -546,16 +599,15 @@ export function VirtualServerDetailsPanel({
   }, [open, server?.id]);
 
   useEffect(() => {
-    if (!open) setSelectedTestToolId(null);
+    if (!open) setSelectedTest(null);
   }, [open]);
 
   useEffect(() => {
-    if (!selectedTestToolId) return;
-    if (!selectedTestTool) {
-      restoreToolActionsFocusRef.current = open && topTab === "components";
-      setSelectedTestToolId(null);
+    if (selectedTest && !selectedTestComponent) {
+      restoreActionsFocusRef.current = open && topTab === "components";
+      setSelectedTest(null);
     }
-  }, [open, selectedTestTool, selectedTestToolId, topTab]);
+  }, [open, selectedTestComponent, selectedTest, topTab]);
 
   useEffect(() => {
     if (sourceFilter === "all") return;
@@ -687,7 +739,7 @@ export function VirtualServerDetailsPanel({
                 onValueChange={(value) => {
                   const nextTab = value as TopTab;
                   setTopTab(nextTab);
-                  if (nextTab !== "components") setSelectedTestToolId(null);
+                  if (nextTab !== "components") setSelectedTest(null);
                 }}
                 aria-label="Virtual server details view"
               >
@@ -710,14 +762,27 @@ export function VirtualServerDetailsPanel({
                 </TabsContent>
 
                 <TabsContent value="components" className="mt-8">
-                  {open && selectedTestTool ? (
+                  {open && selectedTestResource ? (
+                    <VirtualServerResourceTestView
+                      key={`${server.id}-${selectedTestResource.id}`}
+                      resource={selectedTestResource}
+                      serverId={server.id}
+                      headingRef={componentTestHeadingRef}
+                      sourceName={getResourceSourceLabel(selectedTestResource)}
+                      unavailableReason={getResourceReadUnavailableReason(selectedTestResource)}
+                      onBack={() => {
+                        restoreActionsFocusRef.current = true;
+                        setSelectedTest(null);
+                      }}
+                    />
+                  ) : open && selectedTestTool ? (
                     <VirtualServerToolTestView
                       server={server}
                       tool={selectedTestTool}
-                      headingRef={toolTestHeadingRef}
+                      headingRef={componentTestHeadingRef}
                       onBack={() => {
-                        restoreToolActionsFocusRef.current = true;
-                        setSelectedTestToolId(null);
+                        restoreActionsFocusRef.current = true;
+                        setSelectedTest(null);
                       }}
                     />
                   ) : (
@@ -880,6 +945,19 @@ export function VirtualServerDetailsPanel({
                                 ? fetchedToolsById.get(component.id)
                                 : undefined;
 
+                            const fetchedResource =
+                              component.type === "resources"
+                                ? fetchedResourcesById.get(component.id)
+                                : undefined;
+                            const resourceReason =
+                              component.type === "resources"
+                                ? fetchedResource
+                                  ? getResourceReadUnavailableReason(fetchedResource)
+                                  : intl.formatMessage({
+                                      id: "resources.details.read.unavailable.metadata",
+                                    })
+                                : undefined;
+
                             return (
                               <div
                                 key={`${component.type}-${component.id}`}
@@ -929,7 +1007,9 @@ export function VirtualServerDetailsPanel({
                                     <span aria-hidden="true" />
                                   </>
                                 )}
-                                {testableTool || canRemoveComponents ? (
+                                {testableTool ||
+                                component.type === "resources" ||
+                                canRemoveComponents ? (
                                   <DropdownMenu>
                                     <DropdownMenuTrigger asChild>
                                       <Button
@@ -949,24 +1029,57 @@ export function VirtualServerDetailsPanel({
                                     <DropdownMenuContent
                                       align="end"
                                       onCloseAutoFocus={(event) => {
-                                        if (openingToolTestRef.current) {
+                                        if (openingTestRef.current) {
                                           event.preventDefault();
-                                          openingToolTestRef.current = false;
+                                          openingTestRef.current = false;
                                         }
                                       }}
                                     >
                                       {testableTool && (
                                         <DropdownMenuItem
                                           onSelect={() => {
-                                            openingToolTestRef.current = true;
-                                            returnToToolActionsIdRef.current = `virtual-server-tool-actions-${server.id}-${component.id}`;
-                                            setSelectedTestToolId(testableTool.id);
+                                            openingTestRef.current = true;
+                                            returnToActionsIdRef.current = `virtual-server-tool-actions-${server.id}-${component.id}`;
+                                            setSelectedTest({ type: "tools", id: testableTool.id });
                                           }}
                                         >
                                           {intl.formatMessage({
                                             id: "gateways.details.component.test",
                                           })}
                                         </DropdownMenuItem>
+                                      )}
+                                      {component.type === "resources" && (
+                                        <>
+                                          <DropdownMenuItem
+                                            aria-describedby={
+                                              resourceReason
+                                                ? `resource-read-reason-${component.id}`
+                                                : undefined
+                                            }
+                                            disabled={Boolean(resourceReason)}
+                                            onSelect={() => {
+                                              openingTestRef.current = true;
+                                              returnToActionsIdRef.current = `virtual-server-tool-actions-${server.id}-${component.id}`;
+                                              if (fetchedResource)
+                                                setSelectedTest({
+                                                  type: "resources",
+                                                  id: fetchedResource.id,
+                                                });
+                                            }}
+                                          >
+                                            {intl.formatMessage({
+                                              id: "gateways.details.component.test",
+                                            })}
+                                          </DropdownMenuItem>
+                                          {resourceReason && (
+                                            <p
+                                              id={`resource-read-reason-${component.id}`}
+                                              className="max-w-64 px-2 py-1 text-xs text-muted-foreground"
+                                            >
+                                              {resourceReason}
+                                            </p>
+                                          )}
+                                        </>
                                       )}
                                       {canRemoveComponents && (
                                         <DropdownMenuItem
@@ -1148,6 +1261,46 @@ function VirtualServerToolTestView({
         }}
         selectedTool={tool}
         serverScope={{ serverId: server.id, serverName: server.name }}
+      />
+    </div>
+  );
+}
+
+function VirtualServerResourceTestView({
+  resource,
+  serverId,
+  headingRef,
+  sourceName,
+  unavailableReason,
+  onBack,
+}: {
+  resource: Resource;
+  serverId: string;
+  headingRef: Ref<HTMLHeadingElement>;
+  sourceName: string;
+  unavailableReason?: string;
+  onBack: () => void;
+}) {
+  const intl = useIntl();
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between gap-4">
+        <h3 ref={headingRef} tabIndex={-1} className="text-sm font-semibold">
+          {intl.formatMessage({ id: "resources.details.read.title" })}
+        </h3>
+        <Button variant="outline" size="xs" onClick={onBack}>
+          {intl.formatMessage({ id: "resources.details.read.back" })}
+        </Button>
+      </div>
+      <p className="text-sm font-medium">{resource.title || resource.name}</p>
+      <p className="text-sm text-muted-foreground">
+        {intl.formatMessage({ id: "resources.details.read.source" }, { source: sourceName })}
+      </p>
+      <ResourcePreviewPane
+        resource={{ ...resource, uriTemplate: resource.uriTemplate ?? resource.uri_template }}
+        serverId={serverId}
+        sourceName={sourceName}
+        unavailableReason={unavailableReason}
       />
     </div>
   );

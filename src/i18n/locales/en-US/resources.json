@@ -120,5 +120,20 @@
   "resources.toast.activateSuccess": "Resource \"{name}\" activated successfully",
   "resources.toast.deactivateSuccess": "Resource \"{name}\" deactivated successfully",
   "resources.toast.activateError": "Failed to activate resource",
-  "resources.toast.deactivateError": "Failed to deactivate resource"
+  "resources.toast.deactivateError": "Failed to deactivate resource",
+  "resources.details.read.title": "Test resource",
+  "resources.details.read.back": "Back to components",
+  "resources.details.read.source": "Source: {source}",
+  "resources.details.read.localSource": "Local",
+  "resources.details.read.run": "Read resource",
+  "resources.details.read.running": "Reading…",
+  "resources.details.read.unavailable.checking": "Checking access and source availability…",
+  "resources.details.read.unavailable.permissions": "Cannot verify your permissions.",
+  "resources.details.read.unavailable.permission": "Reading requires resources.read.",
+  "resources.details.read.unavailable.serverPermission": "Reading through a server requires servers.use.",
+  "resources.details.read.unavailable.serverDisabled": "This virtual server is disabled.",
+  "resources.details.read.unavailable.disabled": "This resource is disabled.",
+  "resources.details.read.unavailable.metadata": "Resource or source details are unavailable.",
+  "resources.details.read.unavailable.sourceDisabled": "The source is disabled.",
+  "resources.details.read.unavailable.unreachable": "The source is unreachable."
 }

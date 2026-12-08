@@ -8,6 +8,7 @@ import { VirtualServerDetailsPanel } from "./VirtualServerDetailsPanel";
 import type { VirtualServer } from "@/types/server";
 import type { Tool } from "@/types/tool";
 import { copyToClipboard } from "@/lib/clipboard";
+import { resourcesApi } from "@/api/resources";
 import { toolsApi } from "@/api/tools";
 
 vi.mock("@/lib/clipboard", () => ({ copyToClipboard: vi.fn() }));
@@ -15,6 +16,7 @@ vi.mock("@/lib/clipboard", () => ({ copyToClipboard: vi.fn() }));
 const authMock = vi.hoisted(() => ({
   permissions: ["*"] as string[],
   permissionsLoading: false,
+  permissionsError: false,
 }));
 
 vi.mock("@/auth/useAuth", () => ({
@@ -22,6 +24,7 @@ vi.mock("@/auth/useAuth", () => ({
     hasPermission: (permission: string) =>
       authMock.permissions.includes("*") || authMock.permissions.includes(permission),
     permissionsLoading: authMock.permissionsLoading,
+    permissionsError: authMock.permissionsError,
   }),
 }));
 
@@ -107,6 +110,7 @@ function makeTool(overrides: Partial<Tool> = {}): Tool {
 beforeEach(() => {
   authMock.permissions = ["*"];
   authMock.permissionsLoading = false;
+  authMock.permissionsError = false;
 });
 
 afterEach(() => {
@@ -1315,4 +1319,224 @@ describe("VirtualServerDetailsPanel test connection tab", () => {
       expect(screen.getByRole("tab", { name: "Try it" })).toHaveAttribute("aria-selected", "true");
     });
   });
+});
+
+describe("virtual server resource testing", () => {
+  const resource = {
+    id: "resource-1",
+    name: "Project document",
+    title: "Project document",
+    uri: "res://project/readme",
+    enabled: true,
+    gatewayId: "source-1",
+  };
+  const source = { id: "source-1", name: "Project MCP", enabled: true, reachable: true };
+
+  function mockResources(resourceOverrides = {}, sourceOverrides = {}, sourceStatus = 200) {
+    mswServer.use(
+      http.get("*/v1/virtual-servers/:id/tools", () => HttpResponse.json({ tools: [] })),
+      http.get("*/v1/virtual-servers/:id/resources", () =>
+        HttpResponse.json({ resources: [{ ...resource, ...resourceOverrides }] }),
+      ),
+      http.get("*/v1/virtual-servers/:id/prompts", () => HttpResponse.json({ prompts: [] })),
+      http.get("*/v1/mcp-servers", () =>
+        HttpResponse.json(
+          sourceStatus === 200
+            ? { gateways: [{ ...source, ...sourceOverrides }] }
+            : { detail: "Forbidden" },
+          { status: sourceStatus },
+        ),
+      ),
+    );
+  }
+  function panel(open = true, overrides: Partial<VirtualServer> = {}) {
+    return (
+      <VirtualServerDetailsPanel
+        server={makeServer({ id: "vs-resource", ...overrides })}
+        error={null}
+        open={open}
+        onClose={vi.fn()}
+        onAddSources={vi.fn()}
+      />
+    );
+  }
+  async function openResourceMenu(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole("tab", { name: "Components" }));
+    await user.click(await screen.findByRole("button", { name: "Actions for Project document" }));
+    return screen.getByRole("menuitem", { name: "Test" });
+  }
+
+  it("reads through the selected server, identifies the source, and preserves filters and focus on return", async () => {
+    mockResources();
+    const user = userEvent.setup();
+    const requests: unknown[] = [];
+    const unscopedRead = vi.spyOn(resourcesApi, "test");
+    mswServer.use(
+      http.post("*/api/rpc", async ({ request }) => {
+        const body = (await request.json()) as { method: string; id: string };
+        if (body.method !== "resources/read") return HttpResponse.json({ result: {} });
+        requests.push(body);
+        return HttpResponse.json({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: {
+            contents: [
+              { uri: resource.uri, mimeType: "text/plain", text: "Project README content" },
+            ],
+          },
+        });
+      }),
+    );
+    render(panel());
+    await user.click(screen.getByRole("tab", { name: "Components" }));
+    await user.click(screen.getByRole("tab", { name: "Resources" }));
+    await user.click(await screen.findByRole("button", { name: "Actions for Project document" }));
+    await user.click(screen.getByRole("menuitem", { name: "Test" }));
+    expect(screen.getByRole("heading", { name: "Test resource" })).toHaveFocus();
+    expect(screen.getByText("Source: Project MCP")).toBeInTheDocument();
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Resources" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Read resource" }));
+    expect(await screen.findByText("Project README content")).toBeInTheDocument();
+    expect(requests).toEqual([
+      {
+        jsonrpc: "2.0",
+        id: expect.any(String),
+        method: "resources/read",
+        params: { uri: resource.uri, server_id: "vs-resource" },
+      },
+    ]);
+    expect(unscopedRead).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Back to components" }));
+    expect(screen.getByRole("tab", { name: "Resources" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: "Actions for Project document" })).toHaveFocus();
+  });
+
+  it.each([
+    {
+      permissions: ["servers.use"],
+      resource: {},
+      source: {},
+      reason: "Reading requires resources.read.",
+    },
+    {
+      permissions: ["resources.read"],
+      resource: {},
+      source: {},
+      reason: "Reading through a server requires servers.use.",
+    },
+    {
+      permissions: ["*"],
+      resource: { enabled: false },
+      source: {},
+      reason: "This resource is disabled.",
+    },
+    {
+      permissions: ["*"],
+      resource: {},
+      source: { enabled: false },
+      reason: "The source is disabled.",
+    },
+    {
+      permissions: ["*"],
+      resource: {},
+      source: { reachable: false },
+      reason: "The source is unreachable.",
+    },
+    {
+      permissions: ["*"],
+      resource: { gatewayId: " " },
+      source: {},
+      reason: "Resource or source details are unavailable.",
+    },
+  ])(
+    "blocks unavailable resources with a reason: $reason",
+    async ({ permissions, resource: overrides, source: sourceOverrides, reason }) => {
+      authMock.permissions = permissions;
+      mockResources(overrides, sourceOverrides);
+      const read = vi.spyOn(resourcesApi, "readThroughServer");
+      render(panel());
+      const action = await openResourceMenu(userEvent.setup());
+      expect(action).toHaveAttribute("aria-disabled", "true");
+      expect(screen.getByText(reason)).toBeInTheDocument();
+      expect(read).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    {
+      loading: true,
+      error: false,
+      enabled: true,
+      reason: "Checking access and source availability…",
+    },
+    { loading: false, error: true, enabled: true, reason: "Cannot verify your permissions." },
+    { loading: false, error: false, enabled: false, reason: "This virtual server is disabled." },
+  ])(
+    "blocks reading when access cannot be confirmed: $reason",
+    async ({ loading, error, enabled, reason }) => {
+      authMock.permissionsLoading = loading;
+      authMock.permissionsError = error;
+      mockResources();
+      render(panel(true, { enabled }));
+      const action = await openResourceMenu(userEvent.setup());
+      expect(action).toHaveAttribute("aria-disabled", "true");
+      expect(screen.getByText(reason)).toBeInTheDocument();
+    },
+  );
+
+  it("blocks reading when source metadata cannot be loaded", async () => {
+    mockResources({}, {}, 403);
+    render(panel());
+    const action = await openResourceMenu(userEvent.setup());
+    await screen.findByText("Resource or source details are unavailable.");
+    expect(action).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("supports local resources and requires all URI template inputs", async () => {
+    mockResources({ gatewayId: null, uriTemplate: "res://projects/{project}" });
+    const read = vi.spyOn(resourcesApi, "readThroughServer");
+    read.mockResolvedValue({
+      content: { text: "template content" },
+      contents: [{ text: "template content" }],
+      status: 200,
+    });
+    const user = userEvent.setup();
+    render(panel());
+    await user.click(await openResourceMenu(user));
+    expect(screen.getByText("Source: Local")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Read resource" })).toBeDisabled();
+    await user.type(screen.getByLabelText(/project/i), "example");
+    await user.click(screen.getByRole("button", { name: "Read resource" }));
+    await waitFor(() =>
+      expect(read).toHaveBeenCalledWith(
+        "vs-resource",
+        "res://projects/example",
+        expect.any(Object),
+      ),
+    );
+  });
+
+  it.each(["close", "back", "server switch"])(
+    "aborts a pending resource read on %s",
+    async (exit) => {
+      mockResources();
+      let signal: AbortSignal | undefined;
+      const read = vi
+        .spyOn(resourcesApi, "readThroughServer")
+        .mockImplementation((_id, _uri, options) => {
+          signal = options?.signal;
+          return new Promise(() => {});
+        });
+      const user = userEvent.setup();
+      const { rerender } = render(panel());
+      await user.click(await openResourceMenu(user));
+      await user.click(screen.getByRole("button", { name: "Read resource" }));
+      await waitFor(() => expect(read).toHaveBeenCalledOnce());
+      if (exit === "close") rerender(panel(false));
+      else if (exit === "server switch") rerender(panel(true, { id: "vs-other" }));
+      else await user.click(screen.getByRole("button", { name: "Back to components" }));
+      await waitFor(() => expect(signal?.aborted).toBe(true));
+    },
+  );
 });

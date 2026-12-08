@@ -167,7 +167,17 @@ function seedArgs(placeholders: string[]): Record<string, string> {
   return seed;
 }
 
-function ResourcePreviewPane({ resource }: { resource: NonNullable<ResourceRead> }) {
+export function ResourcePreviewPane({
+  resource,
+  serverId,
+  unavailableReason,
+  sourceName,
+}: {
+  resource: Pick<NonNullable<ResourceRead>, "id" | "uri" | "uriTemplate">;
+  serverId?: string;
+  unavailableReason?: string;
+  sourceName?: string;
+}) {
   const intl = useIntl();
   const placeholders = useMemo(
     () => parseUriTemplatePlaceholders(resource.uriTemplate),
@@ -184,7 +194,7 @@ function ResourcePreviewPane({ resource }: { resource: NonNullable<ResourceRead>
     [resource.uriTemplate, resource.uri, args],
   );
 
-  const preview = useResourcePreview(resolvedUri);
+  const preview = useResourcePreview(resolvedUri, { serverId, enabled: !unavailableReason });
 
   // Switching languages clears the previous run so the Preview affordances
   // match the active snippet — same rule as PromptCodeTab.
@@ -197,8 +207,12 @@ function ResourcePreviewPane({ resource }: { resource: NonNullable<ResourceRead>
   );
 
   const rendered = useMemo(
-    () => RESOURCE_SNIPPETS.map((spec) => ({ ...spec, text: spec.build({ uri: resolvedUri }) })),
-    [resolvedUri],
+    () =>
+      RESOURCE_SNIPPETS.map((spec) => ({
+        ...spec,
+        text: spec.build({ uri: resolvedUri, serverId }),
+      })),
+    [resolvedUri, serverId],
   );
 
   return (
@@ -215,7 +229,23 @@ function ResourcePreviewPane({ resource }: { resource: NonNullable<ResourceRead>
                 </TabsTrigger>
               ))}
             </TabsList>
-            <ResourcePreviewButton preview={preview} disabled={hasUnfilledPlaceholder} />
+            {serverId !== undefined ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={preview.run}
+                disabled={preview.isLoading || hasUnfilledPlaceholder || Boolean(unavailableReason)}
+              >
+                {intl.formatMessage({
+                  id: preview.isLoading
+                    ? "resources.details.read.running"
+                    : "resources.details.read.run",
+                })}
+              </Button>
+            ) : (
+              <ResourcePreviewButton preview={preview} disabled={hasUnfilledPlaceholder} />
+            )}
           </div>
 
           {rendered.map((snippet) => (
@@ -232,7 +262,12 @@ function ResourcePreviewPane({ resource }: { resource: NonNullable<ResourceRead>
           ))}
         </Tabs>
 
-        <ResourcePreviewResult preview={preview} />
+        {unavailableReason && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {unavailableReason}
+          </p>
+        )}
+        <ResourcePreviewResult preview={preview} sourceName={sourceName} />
       </div>
     </div>
   );
