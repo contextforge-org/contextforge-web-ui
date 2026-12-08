@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const bindingName = `oauth_bind_${createHash("sha256").update("popup.test").digest("hex")}`;
 
@@ -43,6 +43,14 @@ beforeAll(async () => {
           "jwt_token=private",
           `${bindingName}=sample; HttpOnly; Max-Age=300; Path=/gw/oauth/callback; SameSite=lax; Secure`,
         ],
+      });
+      res.end();
+      return;
+    }
+    if (req.url?.startsWith("/oauth/authorize/long-binding")) {
+      res.writeHead(302, {
+        location: "https://idp.example.com/authorize?state=popup.test",
+        "set-cookie": `${bindingName}=sample; Max-Age=86400; Path=/oauth/callback`,
       });
       res.end();
       return;
@@ -430,6 +438,34 @@ describe("OAuth transaction binding (mcp-context-forge#7833)", () => {
     const replay = await app.fastify.inject({ url: callbackUrl, headers: { cookie } });
     expect(replay.statusCode).toBe(400);
     expect(lastRequest?.headers.cookie).toBeUndefined();
+  });
+
+  it("caps the stored binding's TTL at mcpgateway's state TTL", async () => {
+    const app = await buildApp();
+    const { cookie, sessionId } = await seedSession(app);
+    const nonce = await mintNonce(app, sessionId);
+    const setex = vi.spyOn(app.redis, "setex");
+
+    await app.fastify.inject({
+      url: `/oauth/authorize/long-binding?nonce=${nonce}`,
+      headers: { cookie },
+    });
+    expect(setex).toHaveBeenCalledWith(expect.stringContaining(bindingName), 300, "sample");
+  });
+
+  it("answers a Redis failure while storing the binding with the popup's 502 page", async () => {
+    const app = await buildApp();
+    const { cookie, sessionId } = await seedSession(app);
+    const nonce = await mintNonce(app, sessionId);
+    vi.spyOn(app.redis, "setex").mockRejectedValueOnce(new Error("redis down"));
+
+    const response = await app.fastify.inject({
+      url: `/oauth/authorize/with-binding?nonce=${nonce}`,
+      headers: { cookie },
+    });
+    expect(response.statusCode).toBe(502);
+    expect(response.headers.location).toBeUndefined();
+    expect(response.body).toContain("upstream_unavailable");
   });
 
   it("stores nothing when the redirect carries no matching binding cookie", async () => {

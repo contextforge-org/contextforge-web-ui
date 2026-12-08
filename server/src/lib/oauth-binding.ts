@@ -13,11 +13,13 @@
 
 import { createHash } from "node:crypto";
 
+import type { FastifyBaseLogger } from "fastify";
+
 import { config } from "../config.js";
 import type { RedisLike } from "./session-store.js";
 
-// mcpgateway's STATE_TTL_SECONDS; used only if its Set-Cookie has no Max-Age.
-const DEFAULT_TTL_SECONDS = 300;
+// mcpgateway's STATE_TTL_SECONDS: the fallback and the cap, so upstream can't park values for long.
+const MAX_TTL_SECONDS = 300;
 
 // Must match mcpgateway's oauth_router._binding_cookie_name.
 function bindingCookieName(state: string): string {
@@ -33,6 +35,7 @@ export async function storeOAuthBinding(
   sessionId: string,
   location: string | null,
   setCookies: string[],
+  log: FastifyBaseLogger,
 ): Promise<void> {
   const state = location && URL.canParse(location) && new URL(location).searchParams.get("state");
   if (!state) return;
@@ -44,10 +47,13 @@ export async function storeOAuthBinding(
   const value = pair.slice(name.length + 1);
   if (!value) return;
   const maxAge = attributes.map((a) => a.trim()).find((a) => /^max-age=/i.test(a));
-  const ttl = maxAge ? Number(maxAge.slice("max-age=".length)) : NaN;
+  const ttl = maxAge ? Number(maxAge.slice("max-age=".length)) : MAX_TTL_SECONDS;
+  const valid = Number.isSafeInteger(ttl) && ttl > 0;
+  if (!valid)
+    log.debug({ maxAge }, "OAuth binding cookie has an unusable Max-Age; using the default TTL");
   await redis.setex(
     bindingRedisKey(sessionId, name),
-    Number.isSafeInteger(ttl) && ttl > 0 ? ttl : DEFAULT_TTL_SECONDS,
+    valid ? Math.min(ttl, MAX_TTL_SECONDS) : MAX_TTL_SECONDS,
     value,
   );
 }

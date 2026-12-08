@@ -113,6 +113,7 @@ export default async function oauthAuthorizeProxyRoute(fastify: FastifyInstance)
             sessionId,
             response.headers.get("location"),
             response.headers.getSetCookie(),
+            request.log,
           ),
         timeoutMs: config.oauthProxyTimeoutMs,
         logLabel: "OAuth authorize",

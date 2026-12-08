@@ -61,6 +61,7 @@ export default async function oauthCallbackProxyRoute(fastify: FastifyInstance):
       const query = queryIndex === -1 ? "" : request.url.slice(queryIndex);
       const upstreamUrl = `${config.contextforgeUrl}/oauth/callback${query}`;
 
+      // Consumed before forwarding so it can't be replayed; if the gateway call then fails, the user re-authorizes.
       const binding = await consumeOAuthBinding(
         fastify.redis,
         request.cookies[SESSION_COOKIE_NAME],

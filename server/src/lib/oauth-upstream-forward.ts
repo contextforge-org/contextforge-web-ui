@@ -125,7 +125,7 @@ interface ForwardOAuthGetOptions {
    * hop is authenticated by its HMAC state and must not relay caller headers.
    */
   forwardInboundHeaders?: boolean;
-  /** Runs on a successful upstream response, before it is relayed. */
+  /** Runs on every upstream response (any status) before it is relayed; a throw becomes a 502. */
   onUpstreamResponse?: (response: Response) => Promise<void>;
   timeoutMs: number;
   /** Included in the network-failure log line, e.g. "OAuth authorize". */
@@ -215,7 +215,17 @@ export async function forwardOAuthGet(
     return reply.code(502).send({ error: "upstream_unavailable" });
   }
 
-  await onUpstreamResponse?.(upstreamResponse);
+  try {
+    await onUpstreamResponse?.(upstreamResponse);
+  } catch (err) {
+    // Fail closed: without the hook's side effect (e.g. the stored binding) the flow can't complete.
+    reply.removeHeader("location");
+    request.log.error(
+      { errorType: err instanceof Error ? err.name : typeof err },
+      `${logLabel} upstream response handling failed`,
+    );
+    return reply.code(502).send({ error: "upstream_unavailable" });
+  }
 
   return reply.code(upstreamResponse.status).send(body || undefined);
 }
