@@ -38,6 +38,10 @@ export interface AgentTask {
   };
   metadata?: {
     severity?: AgentTaskSeverity;
+    /** ISO 8601 create time. */
+    createdAt?: string;
+    /** ISO 8601 finish time; absent while the task is not terminal. */
+    completedAt?: string;
   };
 }
 

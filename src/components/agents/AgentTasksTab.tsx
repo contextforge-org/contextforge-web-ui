@@ -33,13 +33,14 @@ import { extractApiErrorDetail, isPermissionDenied } from "@/utils/errors";
 import { formatLastSeen } from "@/utils/format";
 
 import {
+  agentTaskDuration,
   agentTaskMessage,
   agentTaskStyle,
   agentTaskTime,
   FILTER_STATES,
+  isAwaitingCaller,
   isErrorTask,
   isInputRequiredTask,
-  isTerminalTask,
   isWarningTask,
 } from "./agentTaskStatus";
 
@@ -220,61 +221,76 @@ export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
         const time = agentTaskTime(task);
         const relative = formatLastSeen(time, { locale: intl.locale });
         const label = labelFor(task);
+        const duration = agentTaskDuration(task);
+        const canDismiss = canCancel && isAwaitingCaller(task);
+        const canReply = isInputRequiredTask(task);
         return (
           <li key={task.id} className="flex items-start gap-3 py-3">
             <Icon className={cn("mt-0.5 size-4 shrink-0", className)} aria-hidden />
             <div className="min-w-0 flex-1">
-              <p className="text-xs text-foreground">
+              <p className="flex items-center gap-2 text-xs text-foreground">
                 {label}
                 <span className="sr-only">, {taskIdFor(task)}</span>
+                {relative && (
+                  <>
+                    <span
+                      aria-hidden
+                      className="size-1 shrink-0 rounded-full bg-muted-foreground"
+                    />
+                    <time
+                      dateTime={time}
+                      title={time}
+                      className="text-xxs font-medium text-muted-foreground"
+                    >
+                      {relative}
+                    </time>
+                  </>
+                )}
               </p>
               <p className="text-xxs font-medium text-muted-foreground">
                 {message || intl.formatMessage({ id: "agents.details.tasks.noMessage" })}
               </p>
             </div>
-            <div className="flex shrink-0 flex-col items-end gap-2">
-              {relative && (
-                <time
-                  dateTime={time}
-                  title={time}
-                  className="text-xxs font-medium text-muted-foreground"
-                >
-                  {relative}
-                </time>
-              )}
-              {((canCancel && !isTerminalTask(task)) || isInputRequiredTask(task)) && (
-                <div className="flex items-center gap-2">
-                  {canCancel && !isTerminalTask(task) && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      onClick={(event) => {
-                        openerRef.current = event.currentTarget;
-                        setToCancel(task);
-                      }}
-                    >
-                      {intl.formatMessage({ id: "agents.details.tasks.cancel.action" })}
-                      <span className="sr-only">
-                        {" "}
-                        {label}, {taskIdFor(task)}
-                      </span>
-                    </Button>
-                  )}
-                  {/* Reserved for answering the task: the route is there (#6703), the tool path is not (#7785). */}
-                  {isInputRequiredTask(task) && (
-                    <Button
-                      type="button"
-                      size="xs"
-                      disabled
-                      title={intl.formatMessage({ id: "agents.details.tasks.reply.unavailable" })}
-                    >
-                      {intl.formatMessage({ id: "agents.details.tasks.reply" })}
-                    </Button>
-                  )}
-                </div>
-              )}
-            </div>
+            {canDismiss || canReply ? (
+              <div className="flex shrink-0 items-center gap-2">
+                {canDismiss && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={(event) => {
+                      openerRef.current = event.currentTarget;
+                      setToCancel(task);
+                    }}
+                  >
+                    {intl.formatMessage({ id: "agents.details.tasks.cancel.action" })}
+                    <span className="sr-only">
+                      {" "}
+                      {label}, {taskIdFor(task)}
+                    </span>
+                  </Button>
+                )}
+                {/* Reserved for answering the task: the route is there (#6703), the tool path is not (#7785). */}
+                {canReply && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    disabled
+                    className="shadow-none"
+                    title={intl.formatMessage({ id: "agents.details.tasks.reply.unavailable" })}
+                  >
+                    {intl.formatMessage({ id: "agents.details.tasks.reply" })}
+                  </Button>
+                )}
+              </div>
+            ) : (
+              duration && (
+                <span className="shrink-0 text-xxs font-medium text-muted-foreground">
+                  {duration}
+                </span>
+              )
+            )}
           </li>
         );
       })}
