@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useIntl } from "react-intl";
 import { BasicAuth } from "@/components/mcp-servers/BasicAuth";
 import { BearerTokenAuth } from "@/components/mcp-servers/BearerTokenAuth";
@@ -27,6 +28,7 @@ interface AgentAuthFieldsProps {
   idPrefix?: string;
   /** Hide the fields and show only the tabs, for a credential that is stored and not shown. */
   showFields?: boolean;
+  action?: ReactNode;
 }
 
 /** The credential type tabs and the fields of the chosen type. */
@@ -38,6 +40,7 @@ export function AgentAuthFields({
   onChange,
   idPrefix = "agent-auth",
   showFields = true,
+  action,
 }: AgentAuthFieldsProps) {
   const intl = useIntl();
 
@@ -46,6 +49,8 @@ export function AgentAuthFields({
       case "basic":
         return (
           <BasicAuth
+            columns
+            className="flex-1"
             username={values.username}
             password={values.password}
             onUsernameChange={(username) => onChange({ username })}
@@ -54,22 +59,29 @@ export function AgentAuthFields({
         );
       case "bearer":
         return (
-          <BearerTokenAuth token={values.token} onTokenChange={(token) => onChange({ token })} />
+          <BearerTokenAuth
+            token={values.token}
+            onTokenChange={(token) => onChange({ token })}
+            action={action}
+          />
         );
       case "authheaders":
         return (
           <CustomHeadersAuth
             headers={values.headers}
             onHeadersChange={(headers) => onChange({ headers })}
+            action={action}
           />
         );
       case "query_param":
         return (
           <QueryParameterAuth
+            columns
             parameterName={values.queryParamName}
             apiKey={values.queryParamValue}
             onParameterNameChange={(queryParamName) => onChange({ queryParamName })}
             onApiKeyChange={(queryParamValue) => onChange({ queryParamValue })}
+            action={action}
           />
         );
       default:
@@ -90,7 +102,15 @@ export function AgentAuthFields({
         value={type}
         onChange={onTypeChange}
       />
-      {showFields && renderFields()}
+      {showFields &&
+        (type === "basic" ? (
+          <div className="flex items-end gap-3">
+            {renderFields()}
+            {action && <div className="flex h-10 items-center">{action}</div>}
+          </div>
+        ) : (
+          renderFields()
+        ))}
     </div>
   );
 }

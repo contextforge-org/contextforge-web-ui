@@ -122,12 +122,25 @@ describe("EditAgentForm", () => {
       screen.getByRole("button", { name: /More information about Protocol binding/ }),
     );
     expect(await screen.findByText("HTTP+JSON is not available")).toBeInTheDocument();
+    expect(screen.getByText("Protocol binding")).not.toHaveTextContent("(required)");
+    expect(screen.queryByText(/JSON-RPC is recommended/)).not.toBeInTheDocument();
+  });
+
+  it("warns that moving an HTTP+JSON agent to JSON-RPC cannot be undone", () => {
+    renderForm(makeAgent({ protocolBinding: "http_json" }));
+
+    expect(
+      screen.getByText(
+        "JSON-RPC is recommended. This cannot be changed back after saving changes.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("lets an agent already on HTTP+JSON switch to JSON-RPC and back", async () => {
     const agent = makeAgent({ protocolBinding: "http_json" });
     const { user } = renderForm(agent);
 
+    expect(screen.getByText("Protocol binding")).toHaveTextContent("(required)");
     expect(screen.getByRole("radio", { name: "HTTP+JSON" })).toBeEnabled();
     expect(
       screen.queryByRole("button", { name: /More information about Protocol binding/ }),
@@ -307,16 +320,23 @@ describe("EditAgentForm", () => {
       expect(screen.queryByPlaceholderText("Add username...")).not.toBeInTheDocument();
     });
 
+    it("sets Cancel beside the basic credential fields", async () => {
+      const { user } = renderForm(makeAgent({ authType: "basic" }));
+
+      await user.click(screen.getByRole("button", { name: "Replace credentials" }));
+
+      const username = screen.getByPlaceholderText("Add username...");
+      const cancel = screen.getAllByRole("button", { name: "Cancel" })[0];
+      expect(cancel.closest("div.items-end")).toContainElement(username);
+    });
+
     it("starts replacing when another tab is picked, and sends that type", async () => {
       const agent = makeAgent({ authType: "bearer" });
       const calls = mockUpdate(agent);
       const { user, onSaved } = renderForm(agent);
 
       await user.click(screen.getByRole("radio", { name: "Basic" }));
-      await user.type(
-        screen.getByPlaceholderText("Add username for basic authentication..."),
-        "ada",
-      );
+      await user.type(screen.getByPlaceholderText("Add username..."), "ada");
       await user.type(screen.getByPlaceholderText("Add password..."), "pw");
       await user.click(screen.getByRole("button", { name: "Save changes" }));
 
@@ -337,7 +357,7 @@ describe("EditAgentForm", () => {
 
       await user.click(screen.getByRole("button", { name: "Replace token" }));
       await user.click(screen.getByRole("radio", { name: "Bearer token" }));
-      await user.type(screen.getByPlaceholderText("Paste bearer token..."), "new-token");
+      await user.type(screen.getByPlaceholderText("Add token..."), "new-token");
       await user.click(screen.getByRole("button", { name: "Save changes" }));
 
       await waitFor(() => expect(onSaved).toHaveBeenCalled());
@@ -417,7 +437,7 @@ describe("EditAgentForm", () => {
 
       await user.click(screen.getByRole("button", { name: "Replace token" }));
       await user.click(screen.getByRole("radio", { name: "Bearer token" }));
-      await user.type(screen.getByPlaceholderText("Paste bearer token..."), "typed");
+      await user.type(screen.getByPlaceholderText("Add token..."), "typed");
       await user.click(screen.getAllByRole("button", { name: "Cancel" })[0]);
       await user.click(screen.getByRole("button", { name: "Save changes" }));
 
