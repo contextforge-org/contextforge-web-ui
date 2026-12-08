@@ -8,7 +8,7 @@
  * filter that covers several states reads one stream per state, each with its own cursor,
  * and the streams are merged newest first. An empty `states` reads every task.
  *
- * Switching agent, page size or states, or closing the drawer (`agentId` null), starts over.
+ * Switching agent or states, or closing the drawer (`agentId` null), starts over.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -16,8 +16,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { agentsApi } from "@/api/agents";
 import type { AgentTask, AgentTaskState } from "@/types/agentTask";
 
-export const AGENT_TASKS_PAGE_SIZES = [10, 25, 50, 100] as const;
-export const AGENT_TASKS_DEFAULT_PAGE_SIZE = AGENT_TASKS_PAGE_SIZES[0];
+export const AGENT_TASKS_PAGE_SIZE = 25;
 
 interface UseAgentTasksResult {
   tasks: AgentTask[];
@@ -50,7 +49,6 @@ function mergeNewestFirst(tasks: AgentTask[]): AgentTask[] {
 
 export function useAgentTasks(
   agentId: string | null,
-  pageSize: number = AGENT_TASKS_DEFAULT_PAGE_SIZE,
   states: readonly AgentTaskState[] = [],
 ): UseAgentTasksResult {
   const [tasks, setTasks] = useState<AgentTask[]>([]);
@@ -84,7 +82,7 @@ export function useAgentTasks(
       streams.map((stream) =>
         agentsApi.listTasks(agentId, {
           state: stream || undefined,
-          pageSize,
+          pageSize: AGENT_TASKS_PAGE_SIZE,
           signal: controller.signal,
         }),
       ),
@@ -108,7 +106,7 @@ export function useAgentTasks(
         if (seq === generation.current) setIsLoading(false);
       });
     return () => controller.abort();
-  }, [agentId, pageSize, statesKey]);
+  }, [agentId, statesKey]);
 
   const loadMore = useCallback(async () => {
     const pending = Object.entries(cursors) as Array<[StreamKey, string]>;
@@ -121,7 +119,7 @@ export function useAgentTasks(
         pending.map(([stream, pageToken]) =>
           agentsApi.listTasks(agentId, {
             state: stream || undefined,
-            pageSize,
+            pageSize: AGENT_TASKS_PAGE_SIZE,
             pageToken,
             signal: controllerRef.current?.signal,
           }),
@@ -144,7 +142,7 @@ export function useAgentTasks(
     } finally {
       if (seq === generation.current) setIsLoadingMore(false);
     }
-  }, [agentId, pageSize, cursors, isLoadingMore, statesKey]);
+  }, [agentId, cursors, isLoadingMore, statesKey]);
 
   const replaceTask = useCallback((task: AgentTask) => {
     setTasks((prev) => prev.map((existing) => (existing.id === task.id ? task : existing)));

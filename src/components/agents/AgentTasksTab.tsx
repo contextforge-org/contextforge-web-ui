@@ -21,11 +21,7 @@ import { Button } from "@/components/ui/button";
 import { ListSearch } from "@/components/ui/list-search";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  AGENT_TASKS_DEFAULT_PAGE_SIZE,
-  AGENT_TASKS_PAGE_SIZES,
-  useAgentTasks,
-} from "@/hooks/useAgentTasks";
+import { useAgentTasks } from "@/hooks/useAgentTasks";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useDelayedFlag } from "@/hooks/useDelayedFlag";
 import { cn } from "@/lib/utils";
@@ -88,7 +84,6 @@ function TasksSkeleton() {
 
 export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
   const intl = useIntl();
-  const [pageSize, setPageSize] = useState<number>(AGENT_TASKS_DEFAULT_PAGE_SIZE);
   const [filter, setFilter] = useState<TaskFilter>("all");
   const [search, setSearch] = useState("");
   const [toCancel, setToCancel] = useState<AgentTask | null>(null);
@@ -98,13 +93,9 @@ export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
   const resultsRef = useRef<HTMLDivElement>(null);
 
   // Every task read so far: the All view, and the source of the counts on the other tabs.
-  const everything = useAgentTasks(agentId, pageSize);
+  const everything = useAgentTasks(agentId);
   // The selected filter's own read, which the gateway narrows by state.
-  const narrowed = useAgentTasks(
-    filter === "all" ? null : agentId,
-    pageSize,
-    FILTER_STATES[filter],
-  );
+  const narrowed = useAgentTasks(filter === "all" ? null : agentId, FILTER_STATES[filter]);
   const shown = filter === "all" ? everything : narrowed;
   const { tasks, isLoading, isLoadingMore, loadMoreError, hasMore, loadMore } = shown;
   const { error } = everything;
@@ -350,33 +341,15 @@ export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
         </p>
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-4">
-          <span className="text-sm text-muted-foreground">
-            {intl.formatMessage({ id: "agents.details.tasks.showing" }, { count: tasks.length })}
-          </span>
-          <div className="flex items-center gap-2">
-            <label htmlFor="agent-tasks-page-size" className="text-sm text-muted-foreground">
-              {intl.formatMessage({ id: "agents.details.tasks.perPage" })}
-            </label>
-            <select
-              id="agent-tasks-page-size"
-              value={pageSize}
-              onChange={(e) => setPageSize(Number(e.target.value))}
-              className="rounded-md border border-border bg-background px-2 py-1 text-sm"
-            >
-              {AGENT_TASKS_PAGE_SIZES.map((size) => (
-                <option key={size} value={size}>
-                  {size}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
+        <span className="text-sm text-muted-foreground">
+          {intl.formatMessage({ id: "agents.details.tasks.showing" }, { count: visible.length })}
+        </span>
         {hasMore && (
           <Button
             type="button"
             variant="outline"
-            size="sm"
+            size="xs"
+            className="shadow-none"
             disabled={isLoadingMore}
             onClick={loadMore}
             aria-label={intl.formatMessage({ id: "agents.details.tasks.loadMoreLabel" })}

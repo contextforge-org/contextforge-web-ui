@@ -287,7 +287,6 @@
   "agents.details.tasks.state.failed": "Tarea fallida",
   "agents.details.tasks.state.rejected": "Tarea rechazada",
   "agents.details.tasks.showing": "{count, plural, one {Mostrando # tarea} other {Mostrando # tareas}}",
-  "agents.details.tasks.perPage": "Por página:",
   "agents.details.tasks.loadMore": "Cargar más",
   "agents.details.tasks.loadingMore": "Cargando...",
   "agents.details.tasks.loadMoreLabel": "Cargar más tareas",
