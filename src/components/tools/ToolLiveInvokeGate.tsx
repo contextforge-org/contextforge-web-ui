@@ -6,7 +6,7 @@ import { useAuth } from "@/auth/useAuth";
 import { ConfirmDialog } from "@/components/servers/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { TOOL_CANCEL_REVEAL_DELAY_MS } from "@/config/toolInvocation";
-import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { useDelayedFlag } from "@/hooks/useDelayedFlag";
 import type { ToolInvokeState } from "@/hooks/useToolInvoke";
 import type { Tool } from "@/types/tool";
 import { getToolAnnotationHints } from "@/lib/toolAnnotations";
@@ -102,13 +102,7 @@ export function ToolLiveInvokeGate({
   const intl = useIntl();
   const { hasPermission, permissionsLoading, permissionsError } = useAuth();
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const loadingTransition = useMemo(() => ({ isLoading: invoke.isLoading }), [invoke.isLoading]);
-  const debouncedLoadingTransition = useDebouncedValue(
-    loadingTransition,
-    TOOL_CANCEL_REVEAL_DELAY_MS,
-  );
-
-  const showCancelRequest = invoke.isLoading && debouncedLoadingTransition === loadingTransition;
+  const showCancelRequest = useDelayedFlag(invoke.isLoading, TOOL_CANCEL_REVEAL_DELAY_MS);
 
   const run = () => {
     if (onBeforeRun?.() === false) return;
