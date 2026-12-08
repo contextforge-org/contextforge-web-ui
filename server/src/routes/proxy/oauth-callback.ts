@@ -22,17 +22,6 @@
 //    the redirect_uri needs to resolve to *this* origin regardless, with the
 //    BFF forwarding the final hop to the gateway server-to-server.
 //
-// mcpgateway's GET /oauth/callback requires no session -- security comes
-// from the HMAC-verified `state` query param, not a cookie -- so this proxy,
-// unlike oauth-authorize.ts, injects no bearer token and needs no
-// `sessionAuth` preHandler. Its non-popup response path sets a short-lived
-// jwt_token/CSRF cookie pair for a legacy "fetch tools" admin button; the
-// React SPA always passes popup=true through to /oauth/authorize (see
-// src/api/servers.ts), so mcpgateway always takes the popup branch here and
-// never emits those cookies through this proxy. Set-Cookie is stripped
-// regardless, matching catch-all.ts's rule that mcpgateway's own cookies
-// must never reach the browser under the BFF's session-cookie boundary.
-
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
 import { config } from "../../config.js";
@@ -55,6 +44,7 @@ export default async function oauthCallbackProxyRoute(fastify: FastifyInstance):
       const upstreamUrl = `${config.contextforgeUrl}/oauth/callback${query}`;
 
       return forwardOAuthGet(request, reply, upstreamUrl, {
+        hop: "callback",
         timeoutMs: config.oauthProxyTimeoutMs,
         logLabel: "OAuth callback",
       });

@@ -7,10 +7,16 @@
 // process.env.CONTEXTFORGE_URL set in beforeAll, with every module under test
 // dynamic-imported afterwards rather than statically at the top of the file.
 
+import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const bindingName = `oauth_bind_${createHash("sha256").update("popup.test").digest("hex")}`;
+const bindingAttributes = "; Path=/oauth/callback; HttpOnly; Secure; SameSite=Lax";
+const bindingCookie = `${bindingName}=sample`;
+const clearBinding = `${bindingName}=; Max-Age=0${bindingAttributes}`;
 
 let upstream: Server;
 let upstreamOrigin: string;
@@ -31,6 +37,22 @@ beforeAll(async () => {
       accept: req.headers.accept,
       headers: req.headers,
     };
+
+    if (req.url?.startsWith("/oauth/authorize/with-binding")) {
+      res.writeHead(302, {
+        location: "https://idp.example.com/authorize?state=popup.test",
+        "set-cookie": ["other=private", bindingCookie + bindingAttributes],
+      });
+      res.end();
+      return;
+    }
+    if (req.url?.startsWith("/oauth/callback?state=popup.test")) {
+      res.writeHead(req.headers.cookie === bindingCookie ? 200 : 400, {
+        "set-cookie": [clearBinding, "other=private"],
+      });
+      res.end();
+      return;
+    }
 
     if (req.url?.startsWith("/oauth/authorize/missing-config")) {
       res.writeHead(400, { "content-type": "application/json" });
@@ -95,6 +117,43 @@ describe("GET /oauth/authorize/:gatewayId", () => {
     expect(response.body).toContain('"type":"oauth_callback"');
     expect(response.body).toContain('"status":"error"');
     expect(response.body).toContain("window.close()");
+  });
+
+  it("relays only the current transaction cookie through authorization and callback", async () => {
+    const app = await buildApp();
+    const { cookie, sessionId } = await seedSession(app);
+    const nonce = await mintNonce(app, sessionId);
+    const authorization = await app.fastify.inject({
+      url: `/oauth/authorize/with-binding?nonce=${nonce}`,
+      headers: { cookie },
+    });
+    expect(authorization.statusCode).toBe(302);
+    expect([authorization.headers["set-cookie"]].flat()).toEqual([
+      bindingCookie + bindingAttributes,
+    ]);
+
+    const otherCookies = `${cookie}; oauth_bind_${"0".repeat(64)}=parallel`;
+    const callback = await app.fastify.inject({
+      url: "/oauth/callback?state=popup.test&code=example",
+      headers: { cookie: `${otherCookies}; ${bindingCookie}` },
+    });
+    expect(callback.statusCode).toBe(200);
+    expect(lastRequest?.headers.cookie).toBe(bindingCookie);
+    expect([callback.headers["set-cookie"]].flat()).toEqual([clearBinding]);
+
+    const missingBinding = await app.fastify.inject({
+      url: "/oauth/callback?state=popup.test&code=example",
+      headers: { cookie: otherCookies },
+    });
+    expect(missingBinding.statusCode).toBe(400);
+    expect(lastRequest?.headers.cookie).toBeUndefined();
+
+    const incorrectBinding = await app.fastify.inject({
+      url: "/oauth/callback?state=popup.test&code=example",
+      headers: { cookie: `${bindingName}=wrong` },
+    });
+    expect(incorrectBinding.statusCode).toBe(400);
+    expect(lastRequest?.headers.cookie).toBe(`${bindingName}=wrong`);
   });
 
   it("injects the bearer token and forwards the provider redirect untouched", async () => {
