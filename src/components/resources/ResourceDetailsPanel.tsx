@@ -12,6 +12,7 @@ import { CopyValue } from "@/components/ui/copy-value";
 import { InlineTagAdd } from "@/components/ui/inline-tag-add";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
+import { DRAWER_MOTION } from "@/lib/motion";
 import type { ResourceRead } from "@/generated/types";
 import { formatBytes, formatDateTime } from "@/utils/format";
 import { getTagLabels } from "@/utils/tags";
@@ -164,7 +165,8 @@ export function ResourceDetailsPanel({
         aria-hidden="true"
         onClick={onClose}
         className={cn(
-          "absolute inset-0 z-10 bg-black/50 transition-opacity duration-150 supports-backdrop-filter:backdrop-blur-xs",
+          "absolute inset-0 z-10 bg-black/50 transition-opacity supports-backdrop-filter:backdrop-blur-xs",
+          DRAWER_MOTION,
           "data-[state=open]:opacity-100 data-[state=closed]:opacity-0 data-[state=closed]:pointer-events-none",
         )}
       />
@@ -177,7 +179,8 @@ export function ResourceDetailsPanel({
         data-state={open ? "open" : "closed"}
         className={cn(
           "absolute inset-y-0 right-0 z-20 flex w-[min(1236px,calc(100%-2rem))] border-l border-border bg-popover text-[13px] shadow-lg",
-          "transition-transform duration-200 ease-out",
+          "transition-transform",
+          DRAWER_MOTION,
           "data-[state=open]:translate-x-0 data-[state=closed]:translate-x-full",
           "data-[state=closed]:pointer-events-none",
         )}
