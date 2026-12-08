@@ -291,6 +291,7 @@
   "agents.details.tasks.loadingMore": "Carregando...",
   "agents.details.tasks.loadMoreLabel": "Carregar mais tarefas",
   "agents.details.tasks.loadMoreError": "Não foi possível carregar mais tarefas.",
+  "agents.details.tasks.taskId": "Tarefa {id}",
   "agents.details.tasks.reply": "Responder",
   "agents.details.tasks.reply.unavailable": "Responder a uma tarefa ainda não está disponível.",
   "agents.details.tasks.cancel.action": "Dispensar",

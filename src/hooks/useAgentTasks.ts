@@ -3,13 +3,18 @@
  *
  * Reads an agent's tasks a page at a time and keeps what it has read. The gateway pages on
  * a cursor: `nextPageToken` goes back as `pageToken`, and an empty one means the last page.
- * Switching agent or page size, or closing the drawer (`agentId` null), starts over.
+ *
+ * `states` narrows the list on the gateway. The route takes one state per request, so a
+ * filter that covers several states reads one stream per state, each with its own cursor,
+ * and the streams are merged newest first. An empty `states` reads every task.
+ *
+ * Switching agent, page size or states, or closing the drawer (`agentId` null), starts over.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { agentsApi } from "@/api/agents";
-import type { AgentTask } from "@/types/agentTask";
+import type { AgentTask, AgentTaskState } from "@/types/agentTask";
 
 export const AGENT_TASKS_PAGE_SIZES = [10, 25, 50, 100] as const;
 export const AGENT_TASKS_DEFAULT_PAGE_SIZE = AGENT_TASKS_PAGE_SIZES[0];
@@ -28,22 +33,40 @@ interface UseAgentTasksResult {
   replaceTask: (task: AgentTask) => void;
 }
 
+/** One request stream per state, or a single unfiltered one. */
+type StreamKey = AgentTaskState | "";
+
+function timeOf(task: AgentTask): number {
+  const parsed = task.status.timestamp ? Date.parse(task.status.timestamp) : NaN;
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+function mergeNewestFirst(tasks: AgentTask[]): AgentTask[] {
+  const seen = new Set<string>();
+  const unique = tasks.filter((task) => !seen.has(task.id) && seen.add(task.id));
+  // Array.sort is stable, so tasks without a time keep the order they arrived in.
+  return unique.sort((a, b) => timeOf(b) - timeOf(a));
+}
+
 export function useAgentTasks(
   agentId: string | null,
   pageSize: number = AGENT_TASKS_DEFAULT_PAGE_SIZE,
+  states: readonly AgentTaskState[] = [],
 ): UseAgentTasksResult {
   const [tasks, setTasks] = useState<AgentTask[]>([]);
-  const [nextToken, setNextToken] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
+  // The cursor of every stream that has more to read; a finished stream is dropped.
+  const [cursors, setCursors] = useState<Partial<Record<StreamKey, string>>>({});
+  const [isLoading, setIsLoading] = useState(Boolean(agentId));
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [loadMoreError, setLoadMoreError] = useState<Error | null>(null);
   const generation = useRef(0);
+  const statesKey = states.join(",");
 
   useEffect(() => {
     const seq = ++generation.current;
     setTasks([]);
-    setNextToken("");
+    setCursors({});
     setError(null);
     setLoadMoreError(null);
     setIsLoadingMore(false);
@@ -52,13 +75,26 @@ export function useAgentTasks(
       return;
     }
     const controller = new AbortController();
+    const streams: StreamKey[] = statesKey ? (statesKey.split(",") as StreamKey[]) : [""];
     setIsLoading(true);
-    agentsApi
-      .listTasks(agentId, { pageSize, signal: controller.signal })
-      .then((response) => {
+    Promise.all(
+      streams.map((stream) =>
+        agentsApi.listTasks(agentId, {
+          state: stream || undefined,
+          pageSize,
+          signal: controller.signal,
+        }),
+      ),
+    )
+      .then((responses) => {
         if (seq !== generation.current) return;
-        setTasks(response.tasks ?? []);
-        setNextToken(response.nextPageToken ?? "");
+        const next: Partial<Record<StreamKey, string>> = {};
+        responses.forEach((response, i) => {
+          if (response.nextPageToken) next[streams[i]] = response.nextPageToken;
+        });
+        const all = responses.flatMap((response) => response.tasks ?? []);
+        setTasks(streams.length > 1 ? mergeNewestFirst(all) : all);
+        setCursors(next);
       })
       .catch((err: unknown) => {
         if (seq !== generation.current) return;
@@ -69,28 +105,37 @@ export function useAgentTasks(
         if (seq === generation.current) setIsLoading(false);
       });
     return () => controller.abort();
-  }, [agentId, pageSize]);
+  }, [agentId, pageSize, statesKey]);
 
   const loadMore = useCallback(async () => {
-    if (!agentId || !nextToken || isLoadingMore) return;
+    const pending = Object.entries(cursors) as Array<[StreamKey, string]>;
+    if (!agentId || pending.length === 0 || isLoadingMore) return;
     const seq = generation.current;
     setIsLoadingMore(true);
     setLoadMoreError(null);
     try {
-      const response = await agentsApi.listTasks(agentId, { pageSize, pageToken: nextToken });
+      const responses = await Promise.all(
+        pending.map(([stream, pageToken]) =>
+          agentsApi.listTasks(agentId, { state: stream || undefined, pageSize, pageToken }),
+        ),
+      );
       if (seq !== generation.current) return;
-      setTasks((prev) => {
-        const seen = new Set(prev.map((task) => task.id));
-        return [...prev, ...(response.tasks ?? []).filter((task) => !seen.has(task.id))];
+      const next: Partial<Record<StreamKey, string>> = {};
+      responses.forEach((response, i) => {
+        if (response.nextPageToken) next[pending[i][0]] = response.nextPageToken;
       });
-      setNextToken(response.nextPageToken ?? "");
+      const added = responses.flatMap((response) => response.tasks ?? []);
+      setTasks((prev) =>
+        statesKey.includes(",") ? mergeNewestFirst([...prev, ...added]) : dedupe(prev, added),
+      );
+      setCursors(next);
     } catch (err) {
       if (seq !== generation.current) return;
       setLoadMoreError(err instanceof Error ? err : new Error(String(err)));
     } finally {
       if (seq === generation.current) setIsLoadingMore(false);
     }
-  }, [agentId, pageSize, nextToken, isLoadingMore]);
+  }, [agentId, pageSize, cursors, isLoadingMore, statesKey]);
 
   const replaceTask = useCallback((task: AgentTask) => {
     setTasks((prev) => prev.map((existing) => (existing.id === task.id ? task : existing)));
@@ -102,8 +147,13 @@ export function useAgentTasks(
     isLoadingMore,
     error,
     loadMoreError,
-    hasMore: nextToken !== "",
+    hasMore: Object.keys(cursors).length > 0,
     loadMore,
     replaceTask,
   };
+}
+
+function dedupe(prev: AgentTask[], added: AgentTask[]): AgentTask[] {
+  const seen = new Set(prev.map((task) => task.id));
+  return [...prev, ...added.filter((task) => !seen.has(task.id))];
 }

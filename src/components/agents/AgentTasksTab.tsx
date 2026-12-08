@@ -4,10 +4,11 @@
  *
  * The row follows the Recent Activity row. Its label and detail line are composed here from
  * the state, the message and the time the response carries; the tone comes from the severity
- * in the response. Counts cover the pages loaded so far.
+ * in the response. A filter other than All asks the gateway for those states, so it finds tasks
+ * on pages not loaded yet. The counts on the other tabs cover the pages loaded in the All view.
  */
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { toast } from "sonner";
 
@@ -18,7 +19,7 @@ import { PermissionDenied } from "@/components/dashboard/PermissionDenied";
 import { Button } from "@/components/ui/button";
 import { ListSearch } from "@/components/ui/list-search";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   AGENT_TASKS_DEFAULT_PAGE_SIZE,
   AGENT_TASKS_PAGE_SIZES,
@@ -34,20 +35,22 @@ import {
   agentTaskMessage,
   agentTaskStyle,
   agentTaskTime,
+  FILTER_STATES,
   isErrorTask,
   isInputRequiredTask,
+  isTerminalTask,
   isWarningTask,
 } from "./agentTaskStatus";
 
 const TASK_FILTERS = ["all", "waiting", "error", "warning"] as const;
 type TaskFilter = (typeof TASK_FILTERS)[number];
 
-function matchesFilter(task: AgentTask, filter: TaskFilter): boolean {
-  if (filter === "waiting") return isInputRequiredTask(task);
-  if (filter === "error") return isErrorTask(task);
-  if (filter === "warning") return isWarningTask(task);
-  return true;
-}
+const MATCHES: Record<TaskFilter, (task: AgentTask) => boolean> = {
+  all: () => true,
+  waiting: isInputRequiredTask,
+  error: isErrorTask,
+  warning: isWarningTask,
+};
 
 interface AgentTasksTabProps {
   agentId: string;
@@ -63,30 +66,54 @@ const FILTER_TRIGGER_CLASS =
 export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
   const intl = useIntl();
   const [pageSize, setPageSize] = useState<number>(AGENT_TASKS_DEFAULT_PAGE_SIZE);
-  const { tasks, isLoading, isLoadingMore, error, loadMoreError, hasMore, loadMore, replaceTask } =
-    useAgentTasks(agentId, pageSize);
   const [filter, setFilter] = useState<TaskFilter>("all");
   const [search, setSearch] = useState("");
   const [toCancel, setToCancel] = useState<AgentTask | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
+  // What had focus when the dialog opened, and the list to fall back to when it is gone.
+  const openerRef = useRef<HTMLElement | null>(null);
+  const resultsRef = useRef<HTMLDivElement>(null);
+
+  // Every task read so far: the All view, and the source of the counts on the other tabs.
+  const everything = useAgentTasks(agentId, pageSize);
+  // The selected filter's own read, which the gateway narrows by state.
+  const narrowed = useAgentTasks(
+    filter === "all" ? null : agentId,
+    pageSize,
+    FILTER_STATES[filter],
+  );
+  const shown = filter === "all" ? everything : narrowed;
+  const { tasks, isLoading, isLoadingMore, loadMoreError, hasMore, loadMore } = shown;
+  const { error } = everything;
+  const replaceTask = (task: AgentTask) => {
+    everything.replaceTask(task);
+    narrowed.replaceTask(task);
+  };
 
   const labelFor = (task: AgentTask) =>
     intl.formatMessage({ id: `agents.details.tasks.state.${task.status.state}` });
+  const taskIdFor = (task: AgentTask) =>
+    intl.formatMessage({ id: "agents.details.tasks.taskId" }, { id: task.id });
 
-  const counts = useMemo(
-    () => ({
-      all: tasks.length,
-      waiting: tasks.filter((task) => isInputRequiredTask(task)).length,
-      error: tasks.filter((task) => isErrorTask(task)).length,
-      warning: tasks.filter((task) => isWarningTask(task)).length,
-    }),
-    [tasks],
-  );
+  const counts = useMemo(() => {
+    const loaded = everything.tasks;
+    return {
+      all: loaded.length,
+      waiting: loaded.filter((task) => isInputRequiredTask(task)).length,
+      error: loaded.filter((task) => isErrorTask(task)).length,
+      warning: loaded.filter((task) => isWarningTask(task)).length,
+      // The active tab counts what the gateway returned for it.
+      ...(filter === "all"
+        ? {}
+        : { [filter]: narrowed.tasks.filter((task) => MATCHES[filter](task)).length }),
+    };
+  }, [everything.tasks, narrowed.tasks, filter]);
 
   const visible = useMemo(() => {
     const needle = search.trim().toLowerCase();
     return tasks.filter((task) => {
-      if (!matchesFilter(task, filter)) return false;
+      // The gateway narrows by state; a severity the response gives can still place a task elsewhere.
+      if (!MATCHES[filter](task)) return false;
       if (!needle) return true;
       const label = intl.formatMessage({ id: `agents.details.tasks.state.${task.status.state}` });
       return [label, agentTaskMessage(task), task.id].some((field) =>
@@ -127,19 +154,6 @@ export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
     }
   };
 
-  if (isLoading) {
-    return (
-      <div className="space-y-3" role="status">
-        <span className="sr-only">
-          {intl.formatMessage({ id: "agents.details.tasks.loading" })}
-        </span>
-        <Skeleton aria-hidden className="h-8 w-full" />
-        <Skeleton aria-hidden className="h-16 w-full" />
-        <Skeleton aria-hidden className="h-16 w-full" />
-      </div>
-    );
-  }
-
   if (isPermissionDenied(error)) return <PermissionDenied />;
 
   if (error) {
@@ -150,7 +164,9 @@ export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
     );
   }
 
-  if (tasks.length === 0) {
+  // An agent with no task at all has nothing to filter or page. While a read is under way the
+  // controls stay, so the one being used keeps its focus.
+  if (!everything.isLoading && everything.tasks.length === 0) {
     return (
       <p className="rounded-lg bg-muted/40 px-6 py-8 text-sm text-muted-foreground ring-1 ring-foreground/10">
         {intl.formatMessage({ id: "agents.details.tasks.empty" })}
@@ -158,22 +174,110 @@ export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
     );
   }
 
+  const results = isLoading ? (
+    <div className="space-y-3" role="status">
+      <span className="sr-only">{intl.formatMessage({ id: "agents.details.tasks.loading" })}</span>
+      <Skeleton aria-hidden className="h-16 w-full" />
+      <Skeleton aria-hidden className="h-16 w-full" />
+    </div>
+  ) : narrowed.error && filter !== "all" ? (
+    <p role="alert" className="py-6 text-sm text-destructive">
+      {intl.formatMessage({ id: "agents.details.tasks.error" })}
+    </p>
+  ) : visible.length === 0 ? (
+    <p className="border-t border-border py-6 text-sm text-muted-foreground">
+      {intl.formatMessage({ id: "agents.details.tasks.noMatches" })}
+    </p>
+  ) : (
+    <ul
+      className="divide-y divide-border border-y border-border"
+      aria-label={intl.formatMessage({ id: "agents.details.tab.tasks" })}
+    >
+      {visible.map((task) => {
+        const { Icon, className } = agentTaskStyle(task);
+        const message = agentTaskMessage(task);
+        const time = agentTaskTime(task);
+        const relative = formatLastSeen(time, { locale: intl.locale });
+        const label = labelFor(task);
+        return (
+          <li key={task.id} className="flex items-start gap-3 py-3">
+            <Icon className={cn("mt-0.5 size-4 shrink-0", className)} aria-hidden />
+            <div className="min-w-0 flex-1">
+              <p className="text-xs text-foreground">
+                {label}
+                <span className="sr-only">, {taskIdFor(task)}</span>
+              </p>
+              <p className="text-xxs font-medium text-muted-foreground">
+                {message || intl.formatMessage({ id: "agents.details.tasks.noMessage" })}
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-col items-end gap-2">
+              {relative && (
+                <time
+                  dateTime={time}
+                  title={time}
+                  className="text-xxs font-medium text-muted-foreground"
+                >
+                  {relative}
+                </time>
+              )}
+              {((canCancel && !isTerminalTask(task)) || isInputRequiredTask(task)) && (
+                <div className="flex items-center gap-2">
+                  {canCancel && !isTerminalTask(task) && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      onClick={(event) => {
+                        openerRef.current = event.currentTarget;
+                        setToCancel(task);
+                      }}
+                    >
+                      {intl.formatMessage({ id: "agents.details.tasks.cancel.action" })}
+                      <span className="sr-only">
+                        {" "}
+                        {label}, {taskIdFor(task)}
+                      </span>
+                    </Button>
+                  )}
+                  {/* Reserved for answering the task: the route is there (#6703), the tool path is not (#7785). */}
+                  {isInputRequiredTask(task) && (
+                    <Button
+                      type="button"
+                      size="xs"
+                      disabled
+                      title={intl.formatMessage({ id: "agents.details.tasks.reply.unavailable" })}
+                    >
+                      {intl.formatMessage({ id: "agents.details.tasks.reply" })}
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+
   return (
-    <div className="space-y-3">
+    <Tabs
+      value={filter}
+      onValueChange={(value) => setFilter(value as TaskFilter)}
+      className="gap-3"
+    >
       <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {intl.formatMessage({ id: "agents.details.tasks.resultCount" }, { count: announcedCount })}
       </p>
-      <div className="flex items-center justify-between gap-3">
-        <Tabs value={filter} onValueChange={(value) => setFilter(value as TaskFilter)}>
-          <TabsList className="gap-1">
-            {TASK_FILTERS.map((id) => (
-              <TabsTrigger key={id} value={id} className={FILTER_TRIGGER_CLASS}>
-                {intl.formatMessage({ id: `agents.details.tasks.filter.${id}` })}
-                {id !== "all" && <span>{counts[id]}</span>}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <TabsList className="flex-wrap gap-1">
+          {TASK_FILTERS.map((id) => (
+            <TabsTrigger key={id} value={id} className={FILTER_TRIGGER_CLASS}>
+              {intl.formatMessage({ id: `agents.details.tasks.filter.${id}` })}
+              {id !== "all" && <span>{counts[id]}</span>}
+            </TabsTrigger>
+          ))}
+        </TabsList>
         <ListSearch
           value={search}
           onChange={setSearch}
@@ -182,80 +286,22 @@ export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
         />
       </div>
 
-      {visible.length === 0 ? (
-        <p className="border-t border-border py-6 text-sm text-muted-foreground">
-          {intl.formatMessage({ id: "agents.details.tasks.noMatches" })}
-        </p>
-      ) : (
-        <ul
-          className="divide-y divide-border border-y border-border"
-          aria-label={intl.formatMessage({ id: "agents.details.tab.tasks" })}
-        >
-          {visible.map((task) => {
-            const { Icon, className } = agentTaskStyle(task);
-            const message = agentTaskMessage(task);
-            const time = agentTaskTime(task);
-            const relative = formatLastSeen(time, { locale: intl.locale });
-            const label = labelFor(task);
-            return (
-              <li key={task.id} className="flex items-start gap-3 py-3">
-                <Icon className={cn("mt-0.5 size-4 shrink-0", className)} aria-hidden />
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs text-foreground">{label}</p>
-                  <p className="text-xxs font-medium text-muted-foreground">
-                    {message || intl.formatMessage({ id: "agents.details.tasks.noMessage" })}
-                  </p>
-                </div>
-                <div className="flex shrink-0 flex-col items-end gap-2">
-                  {relative && (
-                    <time
-                      dateTime={time}
-                      title={time}
-                      className="text-xxs font-medium text-muted-foreground"
-                    >
-                      {relative}
-                    </time>
-                  )}
-                  {isInputRequiredTask(task) && (
-                    <div className="flex items-center gap-2">
-                      {canCancel && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="xs"
-                          onClick={() => setToCancel(task)}
-                        >
-                          {intl.formatMessage({ id: "agents.details.tasks.cancel.action" })}
-                          <span className="sr-only"> {label}</span>
-                        </Button>
-                      )}
-                      {/* Reserved for answering the task: the route is there (#6703), the tool path is not (#7785). */}
-                      <Button
-                        type="button"
-                        size="xs"
-                        disabled
-                        title={intl.formatMessage({
-                          id: "agents.details.tasks.reply.unavailable",
-                        })}
-                      >
-                        {intl.formatMessage({ id: "agents.details.tasks.reply" })}
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      {/* Each tab has a panel; only the selected one holds the results. */}
+      <div ref={resultsRef} tabIndex={-1} className="outline-hidden">
+        {TASK_FILTERS.map((id) => (
+          <TabsContent key={id} value={id} forceMount hidden={id !== filter} className="space-y-3">
+            {id === filter && results}
+          </TabsContent>
+        ))}
+      </div>
 
       {loadMoreError && (
         <p role="alert" className="text-sm text-destructive">
           {intl.formatMessage({ id: "agents.details.tasks.loadMoreError" })}
         </p>
       )}
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-4">
           <span className="text-sm text-muted-foreground">
             {intl.formatMessage({ id: "agents.details.tasks.showing" }, { count: tasks.length })}
           </span>
@@ -308,7 +354,13 @@ export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
         isLoading={isCancelling}
         closeOnConfirm={false}
         onConfirm={confirmCancel}
+        // A dismissed task loses its button, so focus goes back to it only while it is there.
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          const opener = openerRef.current;
+          (opener?.isConnected ? opener : resultsRef.current)?.focus();
+        }}
       />
-    </div>
+    </Tabs>
   );
 }
