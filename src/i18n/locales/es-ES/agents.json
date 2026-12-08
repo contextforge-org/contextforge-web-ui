@@ -291,6 +291,7 @@
   "agents.details.tasks.loadingMore": "Cargando...",
   "agents.details.tasks.loadMoreLabel": "Cargar más tareas",
   "agents.details.tasks.loadMoreError": "No se pudieron cargar más tareas.",
+  "agents.details.tasks.taskId": "Tarea {id}",
   "agents.details.tasks.reply": "Responder",
   "agents.details.tasks.reply.unavailable": "Responder a una tarea aún no está disponible.",
   "agents.details.tasks.cancel.action": "Descartar",
