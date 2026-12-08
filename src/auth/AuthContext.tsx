@@ -118,6 +118,9 @@ interface SsoState {
 // Context
 // ---------------------------------------------------------------------------
 
+// Upper bound on the feature flag read, since gates hold their content back while it is in flight.
+const FEATURES_READ_TIMEOUT_MS = 10_000;
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -291,7 +294,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [state.isAuthenticated, state.user, state.selectedTeamId]);
 
   // Load deployment feature flags after authentication. Not team-scoped, so no
-  // refetch on a team change. Fail closed on error.
+  // refetch on a team change. Fail closed on error and on the deadline.
   useEffect(() => {
     if (!state.isAuthenticated || !state.user) {
       setFeatures({ features: null, loading: false });
@@ -299,19 +302,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     const controller = new AbortController();
+    let settled = false;
     setFeatures({ features: null, loading: true });
+
+    const deadline = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      controller.abort();
+      setFeatures({ features: null, loading: false });
+    }, FEATURES_READ_TIMEOUT_MS);
 
     featuresApi
       .get({ signal: controller.signal })
       .then((flags) => {
+        if (settled) return;
+        settled = true;
         setFeatures({ features: flags, loading: false });
       })
       .catch((err) => {
+        if (settled) return;
+        settled = true;
         if (err instanceof Error && err.name === "AbortError") return;
         setFeatures({ features: null, loading: false });
+      })
+      .finally(() => {
+        window.clearTimeout(deadline);
       });
 
-    return () => controller.abort();
+    return () => {
+      window.clearTimeout(deadline);
+      controller.abort();
+    };
   }, [state.isAuthenticated, state.user]);
 
   const hasPermission = useCallback(

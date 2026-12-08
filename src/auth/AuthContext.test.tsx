@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { screen, render, waitFor } from "@testing-library/react";
+import { screen, render, waitFor, act } from "@testing-library/react";
 import { AuthProvider, useAuthContext, ApiError } from "./AuthContext";
 import { useAuth } from "./useAuth";
 import { api, setCsrfToken } from "../api/client";
@@ -630,6 +630,43 @@ describe("AuthContext", () => {
     );
 
     await waitFor(() => expect(screen.getByTestId("features-loading")).toHaveTextContent("false"));
+    expect(screen.getByTestId("features-a2a")).toHaveTextContent("unknown");
+  });
+
+  it("settles the feature flags when the read stalls past the deadline", async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({
+      authenticated: true,
+      user: {
+        email: "user@example.com",
+        full_name: "Test User",
+        is_admin: false,
+        is_active: true,
+        auth_provider: "local",
+        email_verified: true,
+        password_change_required: false,
+      },
+      csrfToken: "session-csrf-token",
+    });
+    vi.mocked(featuresApi.get).mockReturnValueOnce(new Promise(() => {}));
+
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(
+        <AuthProvider>
+          <FeatureProbe />
+        </AuthProvider>,
+      );
+
+      await waitFor(() => expect(screen.getByTestId("features-loading")).toHaveTextContent("true"));
+
+      await act(async () => {
+        vi.advanceTimersByTime(10_000);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(screen.getByTestId("features-loading")).toHaveTextContent("false");
     expect(screen.getByTestId("features-a2a")).toHaveTextContent("unknown");
   });
 
