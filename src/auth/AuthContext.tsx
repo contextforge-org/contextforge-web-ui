@@ -9,7 +9,9 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 import { api, ApiError, setCsrfToken } from "../api/client";
+import { featuresApi } from "../api/features";
 import { permissionsApi } from "../api/permissions";
+import type { FeatureFlags } from "../generated/types";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -83,6 +85,9 @@ interface AuthContextValue extends AuthState {
    * GET /rbac/my/permissions before suspecting the gate.
    */
   hasPermission: (perm: string) => boolean;
+  /** Deployment flags from GET /v1/auth/email/me; null before they land and on error. */
+  features?: FeatureFlags | null;
+  featuresLoading?: boolean;
   /**
    * From GET /auth/session -- static per-deployment config, not per-user auth
    * state. Optional (not just possibly-false) so the many hand-built
@@ -97,6 +102,11 @@ interface PermissionsState {
   permissions: string[];
   loading: boolean;
   error: boolean;
+}
+
+interface FeaturesState {
+  features: FeatureFlags | null;
+  loading: boolean;
 }
 
 interface SsoState {
@@ -125,6 +135,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     loading: false,
     error: false,
   });
+  const [features, setFeatures] = useState<FeaturesState>({ features: null, loading: false });
   // Kept separate from AuthState -- SSO config doesn't change on login/logout,
   // so it must not be wiped by their wholesale setState({...}) calls.
   const [sso, setSso] = useState<SsoState>({ enabled: false });
@@ -279,6 +290,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => controller.abort();
   }, [state.isAuthenticated, state.user, state.selectedTeamId]);
 
+  // Load deployment feature flags after authentication. Not team-scoped, so no
+  // refetch on a team change. Fail closed on error.
+  useEffect(() => {
+    if (!state.isAuthenticated || !state.user) {
+      setFeatures({ features: null, loading: false });
+      return;
+    }
+
+    const controller = new AbortController();
+    setFeatures({ features: null, loading: true });
+
+    featuresApi
+      .get({ signal: controller.signal })
+      .then((flags) => {
+        setFeatures({ features: flags, loading: false });
+      })
+      .catch((err) => {
+        if (err instanceof Error && err.name === "AbortError") return;
+        setFeatures({ features: null, loading: false });
+      });
+
+    return () => controller.abort();
+  }, [state.isAuthenticated, state.user]);
+
   const hasPermission = useCallback(
     (perm: string): boolean => {
       // Fail closed while permissions are (re)loading or on error, so a team
@@ -301,6 +336,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       permissionsLoading: perms.loading,
       permissionsError: perms.error,
       hasPermission,
+      features: features.features,
+      featuresLoading: features.loading,
       ssoEnabled: sso.enabled,
       ssoProviderName: sso.providerName,
     }),
@@ -312,6 +349,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSelectedTeamId,
       perms,
       hasPermission,
+      features,
       sso,
     ],
   );

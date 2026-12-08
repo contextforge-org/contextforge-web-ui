@@ -3,6 +3,8 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const mockHasPermission = vi.fn((_perm: string) => true);
+let mockFeatures: { a2a: boolean } | null = { a2a: false };
+let mockFeaturesLoading = false;
 
 vi.mock("@/auth/AuthContext", () => ({
   useAuthContext: () => ({
@@ -15,13 +17,15 @@ vi.mock("@/auth/AuthContext", () => ({
     setSelectedTeamId: vi.fn(),
     hasPermission: mockHasPermission,
     permissionsLoading: false,
+    features: mockFeatures,
+    featuresLoading: mockFeaturesLoading,
   }),
 }));
 
 import { toast } from "sonner";
 import { useState } from "react";
 import userEvent from "@testing-library/user-event";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/mocks/server";
 import { renderWithProviders } from "@/test/test-utils";
@@ -147,9 +151,8 @@ describe("AgentDetailsPanel", () => {
     mockHasPermission.mockImplementation(() => true);
     // Without Try it the panel shows the definition straight away; the tests below that
     // read the definition rely on that. The Try it tests turn A2A on.
-    server.use(
-      http.get("/api/v1/auth/email/me", () => HttpResponse.json({ features: { a2a: false } })),
-    );
+    mockFeatures = { a2a: false };
+    mockFeaturesLoading = false;
   });
 
   it("shows the configuration in the sidebar", async () => {
@@ -347,9 +350,7 @@ describe("AgentDetailsPanel", () => {
 
   describe("Try it tab", () => {
     beforeEach(() => {
-      server.use(
-        http.get("/api/v1/auth/email/me", () => HttpResponse.json({ features: { a2a: true } })),
-      );
+      mockFeatures = { a2a: true };
     });
 
     it("is offered to a caller with a2a.invoke when A2A is on, and is the tab shown first", async () => {
@@ -400,56 +401,36 @@ describe("AgentDetailsPanel", () => {
     });
 
     it("holds back the tabs until it knows whether Try it is offered", async () => {
-      let release: () => void = () => {};
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      server.use(
-        http.get("/api/v1/auth/email/me", async () => {
-          await gate;
-          return HttpResponse.json({ features: { a2a: true } });
-        }),
-      );
+      mockFeatures = null;
+      mockFeaturesLoading = true;
       useGateway();
       renderPanel();
 
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(screen.queryByText("Vendor-fit routing")).not.toBeInTheDocument();
       expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    });
 
-      release();
-      expect(await screen.findByRole("tab", { name: "Try it" })).toHaveAttribute(
-        "aria-selected",
-        "true",
+    it("waits before showing a skeleton, so a settled read shows none at all", async () => {
+      mockFeatures = null;
+      mockFeaturesLoading = true;
+      useGateway();
+      const { container } = renderPanel();
+
+      expect(container.querySelectorAll("[data-slot='skeleton']")).toHaveLength(0);
+
+      await waitFor(() =>
+        expect(container.querySelectorAll("[data-slot='skeleton']").length).toBeGreaterThan(0),
       );
     });
 
-    it("falls back to Definition when the feature check fails", async () => {
-      server.use(http.get("/api/v1/auth/email/me", () => HttpResponse.error()));
+    it("falls back to Definition when the feature read fails", async () => {
+      mockFeatures = null;
       useGateway();
       renderPanel();
 
       expect(await screen.findByText("Vendor-fit routing")).toBeInTheDocument();
       expect(screen.queryByRole("tab", { name: "Try it" })).not.toBeInTheDocument();
-    });
-
-    it("falls back to Definition when the feature check hangs until the request times out", async () => {
-      server.use(http.get("/api/v1/auth/email/me", () => new Promise<never>(() => {})));
-      useGateway();
-      vi.useFakeTimers({ shouldAdvanceTime: true });
-      try {
-        renderPanel();
-        expect(screen.queryByText("Vendor-fit routing")).not.toBeInTheDocument();
-
-        await act(async () => {
-          await vi.advanceTimersByTimeAsync(30_000);
-        });
-
-        expect(await screen.findByText("Vendor-fit routing")).toBeInTheDocument();
-        expect(screen.queryByRole("tab", { name: "Try it" })).not.toBeInTheDocument();
-      } finally {
-        vi.useRealTimers();
-      }
     });
 
     it("hides the kept-mounted Try it panel while Definition is selected", async () => {
@@ -506,9 +487,7 @@ describe("AgentDetailsPanel", () => {
     });
 
     it("is hidden when A2A is off", async () => {
-      server.use(
-        http.get("/api/v1/auth/email/me", () => HttpResponse.json({ features: { a2a: false } })),
-      );
+      mockFeatures = { a2a: false };
       useGateway();
       renderPanel();
 

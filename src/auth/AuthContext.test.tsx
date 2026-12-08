@@ -4,6 +4,7 @@ import { AuthProvider, useAuthContext, ApiError } from "./AuthContext";
 import { useAuth } from "./useAuth";
 import { api, setCsrfToken } from "../api/client";
 import { permissionsApi } from "../api/permissions";
+import { featuresApi } from "../api/features";
 
 // Mock the API client
 vi.mock("../api/client", () => {
@@ -29,6 +30,10 @@ vi.mock("../api/client", () => {
 // deterministically and does not hit the (mocked) api.get for /auth/session.
 vi.mock("../api/permissions", () => ({
   permissionsApi: { listMine: vi.fn().mockResolvedValue([]) },
+}));
+
+vi.mock("../api/features", () => ({
+  featuresApi: { get: vi.fn().mockResolvedValue({ a2a: false }) },
 }));
 
 // Helper component to test context values
@@ -100,6 +105,16 @@ function PermProbe() {
     <div>
       <div data-testid="perm-loading">{String(permissionsLoading)}</div>
       <div data-testid="perm-has">{String(hasPermission("tools.read"))}</div>
+    </div>
+  );
+}
+
+function FeatureProbe() {
+  const { features, featuresLoading } = useAuth();
+  return (
+    <div>
+      <div data-testid="features-loading">{String(featuresLoading)}</div>
+      <div data-testid="features-a2a">{String(features?.a2a ?? "unknown")}</div>
     </div>
   );
 }
@@ -563,6 +578,72 @@ describe("AuthContext", () => {
     resolvePerms(["tools.read"]);
     await waitFor(() => expect(screen.getByTestId("perm-loading")).toHaveTextContent("false"));
     expect(screen.getByTestId("perm-has")).toHaveTextContent("true");
+  });
+
+  it("reads the deployment feature flags once after authentication", async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({
+      authenticated: true,
+      user: {
+        email: "user@example.com",
+        full_name: "Test User",
+        is_admin: false,
+        is_active: true,
+        auth_provider: "local",
+        email_verified: true,
+        password_change_required: false,
+      },
+      csrfToken: "session-csrf-token",
+    });
+    vi.mocked(featuresApi.get).mockResolvedValueOnce({ a2a: true });
+
+    render(
+      <AuthProvider>
+        <FeatureProbe />
+      </AuthProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("features-a2a")).toHaveTextContent("true"));
+    expect(screen.getByTestId("features-loading")).toHaveTextContent("false");
+    expect(featuresApi.get).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the feature flags unknown when the read fails", async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({
+      authenticated: true,
+      user: {
+        email: "user@example.com",
+        full_name: "Test User",
+        is_admin: false,
+        is_active: true,
+        auth_provider: "local",
+        email_verified: true,
+        password_change_required: false,
+      },
+      csrfToken: "session-csrf-token",
+    });
+    vi.mocked(featuresApi.get).mockRejectedValueOnce(new Error("boom"));
+
+    render(
+      <AuthProvider>
+        <FeatureProbe />
+      </AuthProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("features-loading")).toHaveTextContent("false"));
+    expect(screen.getByTestId("features-a2a")).toHaveTextContent("unknown");
+  });
+
+  it("does not read the feature flags for a guest", async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({ authenticated: false, ssoEnabled: false });
+
+    render(
+      <AuthProvider>
+        <FeatureProbe />
+      </AuthProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("features-a2a")).toHaveTextContent("unknown"));
+    expect(featuresApi.get).not.toHaveBeenCalled();
   });
 
   it("re-exports useAuth correctly", async () => {

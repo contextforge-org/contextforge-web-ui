@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/auth/useAuth";
 import { agentsApi } from "@/api/agents";
 import { ApiError } from "@/api/client";
+import { useDelayedFlag } from "@/hooks/useDelayedFlag";
 import { useElementWidth } from "@/hooks/useElementWidth";
 import { useQuery } from "@/hooks/useQuery";
 import { cn } from "@/lib/utils";
@@ -17,7 +18,6 @@ import type { RegisteredAgentCard, StoredAgentCard } from "@/types/agentCard";
 import type {
   A2AAgentPluginBindingListResponse,
   A2AAgentPluginBindingResponse,
-  CurrentUserResponse,
 } from "@/generated/types";
 import { AgentIcon } from "@/components/icons/AgentIcon";
 import {
@@ -87,6 +87,7 @@ const CAPABILITY_KEYS = ["streaming", "pushNotifications", "stateTransitionHisto
 const PLUGIN_MANAGE_PERMISSION = "tools.manage_plugins";
 const PLUGIN_READ_PERMISSION = "tools.read";
 const INVOKE_PERMISSION = "a2a.invoke";
+const SKELETON_DELAY_MS = 200;
 
 // The shared focus ring keeps showing where keyboard focus is. Without its offset there is no
 // white gap between the ring and the pill.
@@ -191,7 +192,7 @@ export function AgentDetailsPanel({
   onAddSkill,
 }: AgentDetailsPanelProps) {
   const intl = useIntl();
-  const { hasPermission, permissionsLoading } = useAuth();
+  const { hasPermission, permissionsLoading, features, featuresLoading } = useAuth();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const agentId = agent?.id ?? null;
@@ -250,14 +251,11 @@ export function AgentDetailsPanel({
   // The Try it tab calls the agent, so it needs a2a.invoke, and A2A switched on. The route
   // stays mounted when A2A is off, so only the deployment's feature flags say.
   const canInvoke = !permissionsLoading && hasPermission(INVOKE_PERMISSION);
-  const { data: me, isLoading: meLoading } = useQuery<CurrentUserResponse>(
-    open && agentId && canInvoke ? "/v1/auth/email/me" : null,
-  );
-  const showTryIt = canInvoke && me?.features?.a2a === true;
+  const showTryIt = canInvoke && features?.a2a === true;
   // Until both checks settle the tabs are not known, so the panel holds back rather than
-  // showing Definition and then swapping to Try it under the reader's focus. A failed or
-  // timed-out request also stops loading, so it settles on Definition instead of hanging.
-  const tabsPending = permissionsLoading || (canInvoke && meLoading);
+  // showing Definition and then swapping to Try it under the reader's focus.
+  const tabsPending = permissionsLoading || (canInvoke && featuresLoading === true);
+  const showSkeleton = useDelayedFlag(tabsPending, SKELETON_DELAY_MS);
   const [activeTab, setActiveTab] = useState("tryIt");
   // Another agent, or a closed panel, starts back on Try it.
   useEffect(() => {
@@ -574,8 +572,15 @@ export function AgentDetailsPanel({
               <div className="my-8 h-px bg-border" />
 
               <Tabs value={tab} onValueChange={setActiveTab}>
-                {tabsPending && (
-                  <Skeleton aria-hidden="true" className="mb-8 h-10 w-[248px] rounded-md" />
+                {tabsPending && showSkeleton && (
+                  <div aria-hidden="true">
+                    <Skeleton className="mb-8 h-10 w-[248px] rounded-md" />
+                    <div className="space-y-3">
+                      <Skeleton className="h-4 w-32" />
+                      <Skeleton className="h-[86px] w-full rounded-xl" />
+                      <Skeleton className="h-4 w-64" />
+                    </div>
+                  </div>
                 )}
                 {showTryIt && (
                   <TabsList className="mb-8 inline-flex h-10 w-[248px] items-center gap-0 rounded-md bg-muted p-1">
