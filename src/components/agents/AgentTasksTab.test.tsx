@@ -253,7 +253,7 @@ describe("AgentTasksTab", () => {
     renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
     await userEvent.click(await screen.findByRole("button", { name: /^Dismiss/ }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/The agent is not told/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/The agent receives no notice/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Dismiss task" }));
     await screen.findByText("Task canceled", { selector: "p" });
     expect(screen.queryByRole("button", { name: /^Dismiss/ })).not.toBeInTheDocument();

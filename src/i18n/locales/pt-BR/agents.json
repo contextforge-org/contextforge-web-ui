@@ -295,10 +295,10 @@
   "agents.details.tasks.reply": "Responder",
   "agents.details.tasks.reply.unavailable": "Responder a uma tarefa ainda não está disponível.",
   "agents.details.tasks.cancel.action": "Dispensar",
-  "agents.details.tasks.cancel.title": "Dispensar esta tarefa?",
-  "agents.details.tasks.cancel.description": "Isso marca a tarefa como cancelada apenas no ContextForge. O agente não é avisado, então continua o trabalho e ainda pode concluir ou alterar a tarefa.",
+  "agents.details.tasks.cancel.title": "Dispensar tarefa do agente",
+  "agents.details.tasks.cancel.description": "Cancela a tarefa apenas no ContextForge. O agente não recebe aviso e ainda pode concluir ou atualizar a tarefa.",
   "agents.details.tasks.cancel.confirm": "Dispensar tarefa",
-  "agents.details.tasks.cancel.keep": "Manter tarefa",
+  "agents.details.tasks.cancel.keep": "Fechar",
   "agents.details.tasks.cancel.success": "Tarefa marcada como cancelada. O agente continua o trabalho.",
   "agents.details.tasks.cancel.unchanged": "A tarefa não foi cancelada: ela já está {state}.",
   "agents.details.tasks.cancel.error": "Não foi possível cancelar a tarefa."

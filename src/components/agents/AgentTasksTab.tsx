@@ -387,7 +387,6 @@ export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
         description={intl.formatMessage({ id: "agents.details.tasks.cancel.description" })}
         confirmLabel={intl.formatMessage({ id: "agents.details.tasks.cancel.confirm" })}
         cancelLabel={intl.formatMessage({ id: "agents.details.tasks.cancel.keep" })}
-        variant="destructive"
         isLoading={isCancelling}
         closeOnConfirm={false}
         onConfirm={confirmCancel}
