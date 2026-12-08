@@ -10,19 +10,23 @@ import type { ComponentType } from "react";
 
 import { ACTIVITY_STATUS_STYLE } from "@/components/dashboard/activityStatus";
 import type { AgentTask, AgentTaskSeverity, AgentTaskState } from "@/types/agentTask";
+import { formatCompactDuration } from "@/utils/format";
 
 const ERROR_STATES: readonly AgentTaskState[] = ["failed", "rejected"];
 
-const TERMINAL_STATES: readonly AgentTaskState[] = ["completed", "failed", "canceled", "rejected"];
-
-/** A task in a terminal state is finished: it offers no Dismiss. */
-export function isTerminalTask(task: AgentTask): boolean {
-  return TERMINAL_STATES.includes(task.status.state);
-}
+const WAITING_STATES: readonly AgentTaskState[] = ["input-required", "auth-required"];
 
 /** Waiting on the caller's answer: the Require input tab and the Reply action. */
 export function isInputRequiredTask(task: AgentTask): boolean {
   return task.status.state === "input-required";
+}
+
+/**
+ * The agent is waiting for an answer or sign-in. Only these tasks show
+ * Dismiss: cancel does not notify the agent, so a running task would keep running.
+ */
+export function isAwaitingCaller(task: AgentTask): boolean {
+  return WAITING_STATES.includes(task.status.state);
 }
 
 /** The severity the response carries, or none. */
@@ -73,8 +77,6 @@ export interface AgentTaskStyle {
   className: string;
 }
 
-const WAITING_STATES: readonly AgentTaskState[] = ["input-required", "auth-required"];
-
 export function agentTaskStyle(task: AgentTask): AgentTaskStyle {
   if (WAITING_STATES.includes(task.status.state)) {
     return { Icon: MessageSquareMoreIcon, className: "text-status-icon" };
@@ -95,4 +97,14 @@ export function agentTaskMessage(task: AgentTask): string {
 /** When the task last changed state, when the response says. */
 export function agentTaskTime(task: AgentTask): string | undefined {
   return task.status.timestamp;
+}
+
+/** How long a finished task ran. */
+export function agentTaskDuration(task: AgentTask): string | null {
+  const { createdAt, completedAt } = task.metadata ?? {};
+  if (!createdAt || !completedAt) return null;
+  const start = Date.parse(createdAt);
+  const end = Date.parse(completedAt);
+  if (Number.isNaN(start) || Number.isNaN(end)) return null;
+  return formatCompactDuration(end - start);
 }

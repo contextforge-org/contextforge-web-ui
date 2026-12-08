@@ -1,5 +1,27 @@
 import { describe, it, expect } from "vitest";
-import { formatBytes, formatLastSeen } from "./format";
+import { formatBytes, formatCompactDuration, formatLastSeen } from "./format";
+
+describe("formatCompactDuration", () => {
+  it("reports seconds under a minute", () => {
+    expect(formatCompactDuration(38_000)).toBe("38s");
+    expect(formatCompactDuration(0)).toBe("0s");
+    expect(formatCompactDuration(59_400)).toBe("59s");
+  });
+
+  it("adds the next unit down, and drops it when it is zero", () => {
+    expect(formatCompactDuration(95_000)).toBe("1m 35s");
+    expect(formatCompactDuration(120_000)).toBe("2m");
+    expect(formatCompactDuration(7_325_000)).toBe("2h 2m");
+    expect(formatCompactDuration(7_200_000)).toBe("2h");
+    expect(formatCompactDuration(180_000_000)).toBe("2d 2h");
+    expect(formatCompactDuration(172_800_000)).toBe("2d");
+  });
+
+  it("returns null rather than a bogus span for an impossible input", () => {
+    expect(formatCompactDuration(-1)).toBeNull();
+    expect(formatCompactDuration(Number.NaN)).toBeNull();
+  });
+});
 
 describe("formatBytes", () => {
   it("formats 0 bytes correctly", () => {

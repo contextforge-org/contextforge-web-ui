@@ -27,7 +27,7 @@ const serveTasks = (tasks: AgentTask[]) =>
   });
 
 describe("AgentTasksTab", () => {
-  it("lists tasks with their state and offers Dismiss on tasks that are not finished, and Reply only on tasks that need input", async () => {
+  it("lists tasks with their state and offers Dismiss only on tasks the agent waits on, and Reply only on tasks that need input", async () => {
     server.use(
       http.get(TASKS_URL, () =>
         HttpResponse.json({
@@ -40,6 +40,7 @@ describe("AgentTasksTab", () => {
             task("t4", "failed", { metadata: { severity: "error" } }),
             task("t5", "canceled"),
             task("t6", "rejected"),
+            task("t7", "auth-required"),
           ],
           nextPageToken: "",
         }),
@@ -50,10 +51,38 @@ describe("AgentTasksTab", () => {
     expect(await screen.findByText("Input required", { selector: "p" })).toBeInTheDocument();
     expect(screen.getByText("Which repo?")).toBeInTheDocument();
     expect(screen.getByText("Task running", { selector: "p" })).toBeInTheDocument();
-    // working and input-required; not completed, failed, canceled or rejected.
+    // input-required and auth-required only: cancel never reaches the agent, so a running
+    // task gets no Dismiss.
     expect(screen.getAllByRole("button", { name: /^Dismiss/ })).toHaveLength(2);
+    expect(
+      screen.queryByRole("button", { name: /^Dismiss.*Task running/ }),
+    ).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Reply" })).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Reply" })).toBeDisabled();
+  });
+
+  it("shows how long a finished task ran, and nothing for one still running", async () => {
+    const times = (createdAt: string, completedAt?: string) => ({
+      metadata: { createdAt, ...(completedAt ? { completedAt } : {}) },
+    });
+    server.use(
+      http.get(TASKS_URL, () =>
+        HttpResponse.json({
+          tasks: [
+            task("t1", "completed", times("2026-01-15T12:00:00Z", "2026-01-15T12:00:38Z")),
+            task("t2", "failed", times("2026-01-15T12:00:00Z", "2026-01-15T12:01:35Z")),
+            task("t3", "working", times("2026-01-15T12:00:00Z")),
+          ],
+          nextPageToken: "",
+        }),
+      ),
+    );
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
+
+    expect(await screen.findByText("38s")).toBeInTheDocument();
+    expect(screen.getByText("1m 35s")).toBeInTheDocument();
+    const running = screen.getByText("Task running", { selector: "p" }).closest("li");
+    expect(running?.textContent).not.toMatch(/\d+s/);
   });
 
   it("keeps input-required tasks under Require input and auth-required ones under Warnings", async () => {
@@ -105,10 +134,11 @@ describe("AgentTasksTab", () => {
     expect(await screen.findByText(/Load more to look further/)).toBeInTheDocument();
   });
 
-  it("offers Dismiss without Reply on running and sign-in-blocked tasks", async () => {
+  it("offers Dismiss without Reply on a sign-in-blocked task, and neither on a submitted one", async () => {
     server.use(serveTasks([task("t1", "submitted"), task("t2", "auth-required")]));
     renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
-    expect(await screen.findAllByRole("button", { name: /^Dismiss/ })).toHaveLength(2);
+    expect(await screen.findAllByRole("button", { name: /^Dismiss/ })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /^Dismiss.*Task t2/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reply" })).not.toBeInTheDocument();
   });
 
