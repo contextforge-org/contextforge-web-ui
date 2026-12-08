@@ -88,6 +88,7 @@ const PLUGIN_MANAGE_PERMISSION = "tools.manage_plugins";
 const PLUGIN_READ_PERMISSION = "tools.read";
 const INVOKE_PERMISSION = "a2a.invoke";
 const SKELETON_DELAY_MS = 200;
+const FADE_IN_CLASS = "animate-in fade-in duration-200 motion-reduce:animate-none";
 
 // The shared focus ring keeps showing where keyboard focus is. Without its offset there is no
 // white gap between the ring and the pill.
@@ -571,9 +572,13 @@ export function AgentDetailsPanel({
 
               <div className="my-8 h-px bg-border" />
 
-              <Tabs value={tab} onValueChange={setActiveTab}>
+              <Tabs
+                value={tab}
+                onValueChange={setActiveTab}
+                className={cn(!tabsPending && FADE_IN_CLASS)}
+              >
                 {tabsPending && showSkeleton && (
-                  <div aria-hidden="true">
+                  <div aria-hidden="true" className={FADE_IN_CLASS}>
                     <Skeleton className="mb-8 h-10 w-[248px] rounded-md" />
                     <div className="space-y-3">
                       <Skeleton className="h-4 w-32" />
