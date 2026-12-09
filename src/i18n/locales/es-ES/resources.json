@@ -124,7 +124,7 @@
   "resources.details.read.title": "Probar recurso",
   "resources.details.read.clear": "Limpiar",
   "resources.details.read.clearAccessible": "Limpiar el recurso seleccionado y volver a los componentes",
-  "resources.details.read.sourceNote": "Prueba un recurso enviando una lectura a su fuente.",
+  "resources.details.read.sourceNote": "Prueba {name} enviando una lectura a su fuente.",
   "resources.details.read.run": "Leer recurso",
   "resources.details.read.running": "Leyendo…",
   "resources.details.read.unavailable.checking": "Comprobando permisos y disponibilidad del origen…",

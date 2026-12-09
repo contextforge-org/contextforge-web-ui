@@ -124,7 +124,7 @@
   "resources.details.read.title": "Test resource",
   "resources.details.read.clear": "Clear",
   "resources.details.read.clearAccessible": "Clear selected resource and return to components",
-  "resources.details.read.sourceNote": "Test a resource by sending a read to its source.",
+  "resources.details.read.sourceNote": "Test {name} by sending a read to its source.",
   "resources.details.read.run": "Read resource",
   "resources.details.read.running": "Reading…",
   "resources.details.read.unavailable.checking": "Checking access and source availability…",

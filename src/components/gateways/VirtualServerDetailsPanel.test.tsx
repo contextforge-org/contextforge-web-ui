@@ -1394,7 +1394,7 @@ describe("virtual server resource testing", () => {
     await user.click(screen.getByRole("menuitem", { name: "Test" }));
     expect(screen.getByRole("heading", { name: "Test resource" })).toHaveFocus();
     expect(
-      screen.getByText("Test a resource by sending a read to its source."),
+      screen.getByText("Test Project document by sending a read to its source."),
     ).toBeInTheDocument();
     expect(screen.queryByText("Source: Project MCP")).not.toBeInTheDocument();
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
@@ -1545,7 +1545,7 @@ describe("virtual server resource testing", () => {
     render(panel());
     await user.click(await openResourceMenu(user));
     expect(
-      screen.queryByText("Test a resource by sending a read to its source."),
+      screen.queryByText("Test Project document by sending a read to its source."),
     ).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Read resource" })).toBeDisabled();
     await user.type(screen.getByLabelText(/project/i), "example");

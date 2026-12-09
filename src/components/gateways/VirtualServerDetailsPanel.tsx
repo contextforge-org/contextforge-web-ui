@@ -1311,7 +1311,10 @@ function VirtualServerResourceTestView({
         </div>
         {isSourceBacked && (
           <p className="mt-4 text-[13px] leading-4 text-muted-foreground">
-            {intl.formatMessage({ id: "resources.details.read.sourceNote" })}
+            {intl.formatMessage(
+              { id: "resources.details.read.sourceNote" },
+              { name: resourceLabel },
+            )}
           </p>
         )}
       </div>
