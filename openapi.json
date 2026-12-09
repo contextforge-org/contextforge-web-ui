@@ -3,7 +3,7 @@
   "info": {
     "title": "ContextForge",
     "description": "ContextForge AI Gateway — an AI gateway, registry, and proxy for MCP, A2A, and REST/gRPC APIs. Exposes a unified control plane with centralized governance, discovery, and observability. Optimizes agent and tool calling, and supports plugins.",
-    "version": "1.1.2+5822de"
+    "version": "1.1.3"
   },
   "paths": {
     "/metrics/prometheus": {
@@ -19679,7 +19679,7 @@
           "Admin UI"
         ],
         "summary": "Admin Home",
-        "description": "Render the admin dashboard HTML page.\n\nThis endpoint serves as the main entry point to the admin UI. It fetches data for\nservers, tools, resources, prompts, gateways, and roots from their respective\nservices, then renders the admin dashboard template with this data.\n\nSupports optional `team_id` query param to scope the returned data to a team.\nIf `team_id` is provided and email-based team management is enabled, we\nvalidate the user is a member of that team. We attempt to pass team_id into\nservice listing functions (preferred). If the service API does not accept a\nteam_id parameter we fall back to post-filtering the returned items.\n\nThe endpoint also sets a JWT token as a cookie for authentication in subsequent\nrequests. This token is HTTP-only for security reasons.\n\nArgs:\n    request (Request): FastAPI request object.\n    team_id (Optional[str]): Optional team ID to filter data by team.\n    include_inactive (bool): Whether to include inactive items in all listings.\n    db (Session): Database session dependency.\n    user (dict): Authenticated user context with permissions.\n\nReturns:\n    Any: Rendered HTML template for the admin dashboard.\n\nRaises:\n    HTTPException: 403 if a non-admin user supplies a team_id they do not belong to.\n\nExamples:\n    >>> callable(admin_ui)\n    True\n    >>> admin_ui.__name__\n    'admin_ui'",
+        "description": "Render the admin dashboard HTML page.\n\nThis endpoint serves as the main entry point to the admin UI. It fetches data for\nservers, tools, resources, prompts, gateways, and roots from their respective\nservices, then renders the admin dashboard template with this data.\n\nSupports optional `team_id` query param to scope the returned data to a team.\nIf `team_id` is provided and email-based team management is enabled, we\nvalidate the user is a member of that team. We attempt to pass team_id into\nservice listing functions (preferred). If the service API does not accept a\nteam_id parameter we fall back to post-filtering the returned items.\n\nThe endpoint sets an HTTP-only session cookie for eligible authentication methods.\nScoped API and legacy tokens keep their existing authentication.\n\nArgs:\n    request (Request): FastAPI request object.\n    team_id (Optional[str]): Optional team ID to filter data by team.\n    include_inactive (bool): Whether to include inactive items in all listings.\n    db (Session): Database session dependency.\n    user (dict): Authenticated user context with permissions.\n\nReturns:\n    Any: Rendered HTML template for the admin dashboard.\n\nRaises:\n    HTTPException: 403 if a non-admin user supplies a team_id they do not belong to.\n\nExamples:\n    >>> callable(admin_ui)\n    True\n    >>> admin_ui.__name__\n    'admin_ui'",
         "operationId": "admin_home_v1_admin__get",
         "security": [
           {
