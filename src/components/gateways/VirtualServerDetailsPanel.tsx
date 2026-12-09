@@ -1285,20 +1285,42 @@ function VirtualServerResourceTestView({
   onBack: () => void;
 }) {
   const intl = useIntl();
+  const resourceLabel = resource.title || resource.name;
+  const isSourceBacked = Boolean(resource.gatewayId ?? resource.gateway_id);
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
-        <h3 ref={headingRef} tabIndex={-1} className="text-sm font-semibold">
-          {intl.formatMessage({ id: "resources.details.read.title" })}
-        </h3>
-        <Button variant="outline" size="xs" onClick={onBack}>
-          {intl.formatMessage({ id: "resources.details.read.back" })}
-        </Button>
+      <div className="border-t border-border pt-4">
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-4">
+            <h3 ref={headingRef} tabIndex={-1} className="text-sm font-semibold text-foreground">
+              {intl.formatMessage({ id: "resources.details.read.title" })}
+            </h3>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              aria-label={intl.formatMessage({ id: "resources.details.read.clearAccessible" })}
+              onClick={onBack}
+            >
+              {intl.formatMessage({ id: "resources.details.read.clear" })}
+            </Button>
+          </div>
+          <Badge
+            variant="secondary"
+            className="inline-flex max-w-full items-center gap-1.5 rounded-sm px-2 py-0.5 text-xs text-muted-foreground"
+          >
+            <Box className="size-3 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 truncate" title={resourceLabel}>
+              {resourceLabel}
+            </span>
+          </Badge>
+        </div>
+        {isSourceBacked && (
+          <p className="mt-4 text-[13px] leading-4 text-muted-foreground">
+            {intl.formatMessage({ id: "resources.details.read.sourceNote" })}
+          </p>
+        )}
       </div>
-      <p className="text-sm font-medium">{resource.title || resource.name}</p>
-      <p className="text-sm text-muted-foreground">
-        {intl.formatMessage({ id: "resources.details.read.source" }, { source: sourceName })}
-      </p>
       <ResourcePreviewPane
         resource={{ ...resource, uriTemplate: resource.uriTemplate ?? resource.uri_template }}
         serverId={serverId}

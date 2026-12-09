@@ -1393,11 +1393,15 @@ describe("virtual server resource testing", () => {
     await user.click(await screen.findByRole("button", { name: "Actions for Project document" }));
     await user.click(screen.getByRole("menuitem", { name: "Test" }));
     expect(screen.getByRole("heading", { name: "Test resource" })).toHaveFocus();
-    expect(screen.getByText("Source: Project MCP")).toBeInTheDocument();
+    expect(
+      screen.getByText("Test a resource by sending a read to its source."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Source: Project MCP")).not.toBeInTheDocument();
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: "Resources" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Read resource" }));
     expect(await screen.findByText("Project README content")).toBeInTheDocument();
+    expect(screen.getByText("Source: Project MCP")).toBeInTheDocument();
     expect(requests).toEqual([
       {
         jsonrpc: "2.0",
@@ -1407,7 +1411,9 @@ describe("virtual server resource testing", () => {
       },
     ]);
     expect(unscopedRead).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Back to components" }));
+    await user.click(
+      screen.getByRole("button", { name: "Clear selected resource and return to components" }),
+    );
     expect(screen.getByRole("tab", { name: "Resources" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("button", { name: "Actions for Project document" })).toHaveFocus();
   });
@@ -1538,7 +1544,9 @@ describe("virtual server resource testing", () => {
     const user = userEvent.setup();
     render(panel());
     await user.click(await openResourceMenu(user));
-    expect(screen.getByText("Source: Local")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Test a resource by sending a read to its source."),
+    ).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Read resource" })).toBeDisabled();
     await user.type(screen.getByLabelText(/project/i), "example");
     await user.click(screen.getByRole("button", { name: "Read resource" }));
@@ -1569,7 +1577,10 @@ describe("virtual server resource testing", () => {
       await waitFor(() => expect(read).toHaveBeenCalledOnce());
       if (exit === "close") rerender(panel(false));
       else if (exit === "server switch") rerender(panel(true, { id: "vs-other" }));
-      else await user.click(screen.getByRole("button", { name: "Back to components" }));
+      else
+        await user.click(
+          screen.getByRole("button", { name: "Clear selected resource and return to components" }),
+        );
       await waitFor(() => expect(signal?.aborted).toBe(true));
     },
   );

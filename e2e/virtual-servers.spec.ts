@@ -1435,7 +1435,7 @@ test.describe("Virtual Servers page", () => {
       await expect(
         panel.getByText("README from the selected virtual server", { exact: true }),
       ).toBeVisible();
-      await expect(panel.getByText("Source: github-mcp", { exact: true })).toHaveCount(2);
+      await expect(panel.getByText("Source: github-mcp", { exact: true })).toHaveCount(1);
       expect(requests).toEqual([
         {
           jsonrpc: "2.0",
@@ -1445,7 +1445,9 @@ test.describe("Virtual Servers page", () => {
         },
       ]);
       expect(unscopedRequests).toEqual([]);
-      await panel.getByRole("button", { name: "Back to components" }).click();
+      await panel
+        .getByRole("button", { name: "Clear selected resource and return to components" })
+        .click();
       await expect(panel.getByRole("tab", { name: "Resources" })).toHaveAttribute(
         "aria-selected",
         "true",
