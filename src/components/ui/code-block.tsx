@@ -57,7 +57,7 @@ export function CodeBlock({
         {({ className: prismClassName, style, tokens, getLineProps, getTokenProps }) => (
           <pre
             className={cn(
-              "max-h-[420px] overflow-auto rounded-md border border-border bg-neutral-900 font-mono text-[12px] leading-relaxed dark:bg-neutral-950",
+              "max-h-[420px] overflow-auto scrollbar-none rounded-md border border-border bg-neutral-900 font-mono text-[12px] leading-relaxed dark:bg-neutral-950",
               padding,
               !hideCopy && "pr-12",
               prismClassName,
