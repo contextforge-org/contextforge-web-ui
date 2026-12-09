@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const mockHasPermission = vi.fn((_perm: string) => true);
+const mockRefreshFeatures = vi.fn();
 let mockFeatures: { a2a: boolean } | null = { a2a: false };
 let mockFeaturesLoading = false;
 
@@ -19,13 +20,14 @@ vi.mock("@/auth/AuthContext", () => ({
     permissionsLoading: false,
     features: mockFeatures,
     featuresLoading: mockFeaturesLoading,
+    refreshFeatures: mockRefreshFeatures,
   }),
 }));
 
 import { toast } from "sonner";
 import { useState } from "react";
 import userEvent from "@testing-library/user-event";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/mocks/server";
 import { renderWithProviders } from "@/test/test-utils";
@@ -132,8 +134,8 @@ function useGateway({
   );
 }
 
-function renderPanel(props: Partial<React.ComponentProps<typeof AgentDetailsPanel>> = {}) {
-  return renderWithProviders(
+function panelUi(props: Partial<React.ComponentProps<typeof AgentDetailsPanel>> = {}) {
+  return (
     <AgentDetailsPanel
       agent={AGENT as AgentDetailsFields}
       open
@@ -141,8 +143,27 @@ function renderPanel(props: Partial<React.ComponentProps<typeof AgentDetailsPane
       onToggle={vi.fn()}
       onDelete={vi.fn()}
       {...props}
-    />,
+    />
   );
+}
+
+function renderPanel(props: Partial<React.ComponentProps<typeof AgentDetailsPanel>> = {}) {
+  return renderWithProviders(panelUi(props));
+}
+
+// Mirrors the panel's own delay before it shows a loading skeleton.
+const SKELETON_DELAY_MS = 200;
+
+// The panel reads the flags through the mocked context, so a re-render is what delivers a
+// settled read to it.
+function settleFeatures(rerender: (ui: React.ReactElement) => void) {
+  mockFeatures = { a2a: true };
+  mockFeaturesLoading = false;
+  rerender(panelUi());
+}
+
+function skeletons(container: HTMLElement) {
+  return container.querySelectorAll("[data-slot='skeleton']");
 }
 
 describe("AgentDetailsPanel", () => {
@@ -411,17 +432,61 @@ describe("AgentDetailsPanel", () => {
       expect(screen.queryByRole("tab")).not.toBeInTheDocument();
     });
 
-    it("waits before showing a skeleton, so a settled read shows none at all", async () => {
+    it("shows no skeleton when the read settles inside the delay", async () => {
       mockFeatures = null;
       mockFeaturesLoading = true;
       useGateway();
-      const { container } = renderPanel();
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const { container, rerender } = renderPanel();
 
-      expect(container.querySelectorAll("[data-slot='skeleton']")).toHaveLength(0);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(SKELETON_DELAY_MS - 50);
+        });
+        expect(skeletons(container)).toHaveLength(0);
+        expect(screen.queryByText("Vendor-fit routing")).not.toBeInTheDocument();
 
-      await waitFor(() =>
-        expect(container.querySelectorAll("[data-slot='skeleton']").length).toBeGreaterThan(0),
-      );
+        settleFeatures(rerender);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(SKELETON_DELAY_MS * 2);
+        });
+
+        expect(await screen.findByRole("tab", { name: "Try it" })).toHaveAttribute(
+          "aria-selected",
+          "true",
+        );
+        expect(skeletons(container)).toHaveLength(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("swaps the skeleton for Try it when the read is slow", async () => {
+      mockFeatures = null;
+      mockFeaturesLoading = true;
+      useGateway();
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const { container, rerender } = renderPanel();
+
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(SKELETON_DELAY_MS + 50);
+        });
+        expect(skeletons(container).length).toBeGreaterThan(0);
+        // Definition must not stand in for the tabs while the read is outstanding.
+        expect(screen.queryByText("Vendor-fit routing")).not.toBeInTheDocument();
+        expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+
+        settleFeatures(rerender);
+
+        expect(await screen.findByRole("tab", { name: "Try it" })).toHaveAttribute(
+          "aria-selected",
+          "true",
+        );
+        expect(skeletons(container)).toHaveLength(0);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("falls back to Definition when the feature read fails", async () => {
@@ -431,6 +496,18 @@ describe("AgentDetailsPanel", () => {
 
       expect(await screen.findByText("Vendor-fit routing")).toBeInTheDocument();
       expect(screen.queryByRole("tab", { name: "Try it" })).not.toBeInTheDocument();
+    });
+
+    it("asks for the flags again when the drawer opens, so a failed read is retried", async () => {
+      mockFeatures = null;
+      useGateway();
+      const { rerender } = renderPanel({ open: false });
+
+      expect(mockRefreshFeatures).not.toHaveBeenCalled();
+
+      rerender(panelUi({ open: true }));
+
+      await waitFor(() => expect(mockRefreshFeatures).toHaveBeenCalled());
     });
 
     it("hides the kept-mounted Try it panel while Definition is selected", async () => {
