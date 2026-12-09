@@ -89,6 +89,12 @@ interface AuthContextValue extends AuthState {
   features?: FeatureFlags | null;
   featuresLoading?: boolean;
   /**
+   * Reads the flags again when they are unknown and no read is in flight, so a failed or
+   * timed-out read doesn't hold a gate shut for the rest of the session. A no-op once they
+   * are known, so callers can ask whenever they need them.
+   */
+  refreshFeatures?: () => void;
+  /**
    * From GET /auth/session -- static per-deployment config, not per-user auth
    * state. Optional (not just possibly-false) so the many hand-built
    * AuthContextValue mocks elsewhere don't all need updating for a field only
@@ -107,6 +113,8 @@ interface PermissionsState {
 interface FeaturesState {
   features: FeatureFlags | null;
   loading: boolean;
+  /** Bumped to ask for another read; the only field the read effect keys on. */
+  attempt: number;
 }
 
 interface SsoState {
@@ -138,7 +146,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     loading: false,
     error: false,
   });
-  const [features, setFeatures] = useState<FeaturesState>({ features: null, loading: false });
+  const [features, setFeatures] = useState<FeaturesState>({
+    features: null,
+    loading: false,
+    attempt: 0,
+  });
   // Kept separate from AuthState -- SSO config doesn't change on login/logout,
   // so it must not be wiped by their wholesale setState({...}) calls.
   const [sso, setSso] = useState<SsoState>({ enabled: false });
@@ -293,23 +305,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => controller.abort();
   }, [state.isAuthenticated, state.user, state.selectedTeamId]);
 
-  // Load deployment feature flags after authentication. Not team-scoped, so no
-  // refetch on a team change. Fail closed on error and on the deadline.
+  // Load deployment feature flags after authentication, and again on each attempt bump from
+  // refreshFeatures. Not team-scoped, so no refetch on a team change. Fail closed on error
+  // and on the deadline. Only `attempt` is a dependency, so the setFeatures calls below
+  // cannot re-trigger the effect.
   useEffect(() => {
     if (!state.isAuthenticated || !state.user) {
-      setFeatures({ features: null, loading: false });
+      setFeatures({ features: null, loading: false, attempt: 0 });
       return;
     }
 
     const controller = new AbortController();
     let settled = false;
-    setFeatures({ features: null, loading: true });
+    setFeatures((prev) => ({ ...prev, features: null, loading: true }));
 
     const deadline = window.setTimeout(() => {
       if (settled) return;
       settled = true;
       controller.abort();
-      setFeatures({ features: null, loading: false });
+      setFeatures((prev) => ({ ...prev, features: null, loading: false }));
     }, FEATURES_READ_TIMEOUT_MS);
 
     featuresApi
@@ -317,13 +331,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .then((flags) => {
         if (settled) return;
         settled = true;
-        setFeatures({ features: flags, loading: false });
+        setFeatures((prev) => ({ ...prev, features: flags, loading: false }));
       })
       .catch((err) => {
         if (settled) return;
         settled = true;
         if (err instanceof Error && err.name === "AbortError") return;
-        setFeatures({ features: null, loading: false });
+        setFeatures((prev) => ({ ...prev, features: null, loading: false }));
       })
       .finally(() => {
         window.clearTimeout(deadline);
@@ -333,7 +347,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.clearTimeout(deadline);
       controller.abort();
     };
-  }, [state.isAuthenticated, state.user]);
+  }, [state.isAuthenticated, state.user, features.attempt]);
+
+  // The functional update reads the current state, so the callback stays stable and a caller
+  // that asks on every render (or on every drawer open) cannot stack requests or loop.
+  const refreshFeatures = useCallback(() => {
+    setFeatures((prev) =>
+      prev.features !== null || prev.loading ? prev : { ...prev, attempt: prev.attempt + 1 },
+    );
+  }, []);
 
   const hasPermission = useCallback(
     (perm: string): boolean => {
@@ -359,6 +381,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       hasPermission,
       features: features.features,
       featuresLoading: features.loading,
+      refreshFeatures,
       ssoEnabled: sso.enabled,
       ssoProviderName: sso.providerName,
     }),
@@ -371,6 +394,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       perms,
       hasPermission,
       features,
+      refreshFeatures,
       sso,
     ],
   );

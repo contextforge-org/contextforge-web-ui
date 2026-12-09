@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 import { useIntl } from "react-intl";
 import { Activity, EllipsisVertical, PanelRightClose, Plus } from "lucide-react";
@@ -194,7 +194,8 @@ export function AgentDetailsPanel({
   onAddSkill,
 }: AgentDetailsPanelProps) {
   const intl = useIntl();
-  const { hasPermission, permissionsLoading, features, featuresLoading } = useAuth();
+  const { hasPermission, permissionsLoading, features, featuresLoading, refreshFeatures } =
+    useAuth();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const agentId = agent?.id ?? null;
@@ -253,6 +254,14 @@ export function AgentDetailsPanel({
   // The Try it tab calls the agent, so it needs a2a.invoke, and A2A switched on. The route
   // stays mounted when A2A is off, so only the deployment's feature flags say.
   const canInvoke = !permissionsLoading && hasPermission(INVOKE_PERMISSION);
+  // A read that failed or hit its deadline leaves the flags unknown for the rest of the
+  // session, which would keep Try it hidden until a reload, so ask again on each open. The
+  // context ignores the call once the flags are known or while a read is in flight. Before
+  // paint, so the retry's pending state lands in the opening frame instead of showing
+  // Definition for one frame and then taking it away again.
+  useLayoutEffect(() => {
+    if (open && canInvoke) refreshFeatures?.();
+  }, [open, canInvoke, refreshFeatures]);
   const showTryIt = canInvoke && features?.a2a === true;
   // Until both checks settle the tabs are not known, so the panel holds back rather than
   // showing Definition and then swapping to Try it under the reader's focus.

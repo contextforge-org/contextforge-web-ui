@@ -36,6 +36,20 @@ vi.mock("../api/features", () => ({
   featuresApi: { get: vi.fn().mockResolvedValue({ a2a: false }) },
 }));
 
+const AUTHENTICATED_SESSION = {
+  authenticated: true,
+  user: {
+    email: "user@example.com",
+    full_name: "Test User",
+    is_admin: false,
+    is_active: true,
+    auth_provider: "local",
+    email_verified: true,
+    password_change_required: false,
+  },
+  csrfToken: "session-csrf-token",
+};
+
 // Helper component to test context values
 function TestComponent() {
   const auth = useAuthContext();
@@ -110,11 +124,12 @@ function PermProbe() {
 }
 
 function FeatureProbe() {
-  const { features, featuresLoading } = useAuth();
+  const { features, featuresLoading, refreshFeatures } = useAuth();
   return (
     <div>
       <div data-testid="features-loading">{String(featuresLoading)}</div>
       <div data-testid="features-a2a">{String(features?.a2a ?? "unknown")}</div>
+      <button onClick={() => refreshFeatures?.()}>refresh features</button>
     </div>
   );
 }
@@ -631,6 +646,77 @@ describe("AuthContext", () => {
 
     await waitFor(() => expect(screen.getByTestId("features-loading")).toHaveTextContent("false"));
     expect(screen.getByTestId("features-a2a")).toHaveTextContent("unknown");
+  });
+
+  it("reads the feature flags again after a failed read", async () => {
+    vi.mocked(api.get).mockResolvedValueOnce(AUTHENTICATED_SESSION);
+    // "unknown" is also the state before the read starts, so hold the rejection until the
+    // read is visibly in flight, otherwise the refresh below could land on that first read.
+    let failRead = (_err: Error) => {};
+    vi.mocked(featuresApi.get).mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        failRead = reject;
+      }),
+    );
+
+    render(
+      <AuthProvider>
+        <FeatureProbe />
+      </AuthProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("features-loading")).toHaveTextContent("true"));
+    await act(async () => {
+      failRead(new Error("boom"));
+    });
+    expect(screen.getByTestId("features-a2a")).toHaveTextContent("unknown");
+
+    vi.mocked(featuresApi.get).mockResolvedValueOnce({ a2a: true });
+    await act(async () => {
+      screen.getByRole("button", { name: "refresh features" }).click();
+    });
+
+    await waitFor(() => expect(screen.getByTestId("features-a2a")).toHaveTextContent("true"));
+    expect(featuresApi.get).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores a refresh once the feature flags are known", async () => {
+    vi.mocked(api.get).mockResolvedValueOnce(AUTHENTICATED_SESSION);
+    vi.mocked(featuresApi.get).mockResolvedValueOnce({ a2a: true });
+
+    render(
+      <AuthProvider>
+        <FeatureProbe />
+      </AuthProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("features-a2a")).toHaveTextContent("true"));
+
+    await act(async () => {
+      screen.getByRole("button", { name: "refresh features" }).click();
+    });
+
+    expect(featuresApi.get).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a refresh while a read is in flight", async () => {
+    vi.mocked(api.get).mockResolvedValueOnce(AUTHENTICATED_SESSION);
+    vi.mocked(featuresApi.get).mockReturnValueOnce(new Promise(() => {}));
+
+    render(
+      <AuthProvider>
+        <FeatureProbe />
+      </AuthProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("features-loading")).toHaveTextContent("true"));
+
+    await act(async () => {
+      screen.getByRole("button", { name: "refresh features" }).click();
+    });
+
+    expect(featuresApi.get).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("features-loading")).toHaveTextContent("true");
   });
 
   it("settles the feature flags when the read stalls past the deadline", async () => {
