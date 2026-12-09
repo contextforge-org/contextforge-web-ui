@@ -171,12 +171,10 @@ export function ResourcePreviewPane({
   resource,
   serverId,
   unavailableReason,
-  sourceName,
 }: {
   resource: Pick<NonNullable<ResourceRead>, "id" | "uri" | "uriTemplate">;
   serverId?: string;
   unavailableReason?: string;
-  sourceName?: string;
 }) {
   const intl = useIntl();
   const placeholders = useMemo(
@@ -219,7 +217,7 @@ export function ResourcePreviewPane({
     <div className="space-y-6">
       <ResourceArgsForm args={args} placeholders={placeholders} onChange={setArgs} />
 
-      <div className="space-y-4">
+      <div className="space-y-4 pt-2">
         <Tabs value={language} onValueChange={handleLanguageChange}>
           <div className="mb-2 flex items-center justify-between gap-4">
             <TabsList>
@@ -267,7 +265,7 @@ export function ResourcePreviewPane({
             {unavailableReason}
           </p>
         )}
-        <ResourcePreviewResult preview={preview} sourceName={sourceName} />
+        <ResourcePreviewResult preview={preview} />
       </div>
     </div>
   );

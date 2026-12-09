@@ -559,13 +559,6 @@ export function VirtualServerDetailsPanel({
     if (!source.enabled) return message("sourceDisabled");
     if (!source.reachable) return message("unreachable");
   };
-  const getResourceSourceLabel = (resource: Resource) => {
-    const gatewayId = resource.gatewayId ?? resource.gateway_id;
-    return gatewayId
-      ? (sourcesById.get(gatewayId)?.name ?? gatewayId)
-      : intl.formatMessage({ id: "resources.details.read.localSource" });
-  };
-
   useEffect(() => {
     if (!open) return;
     if (selectedTestComponent && selectedTest) {
@@ -770,7 +763,6 @@ export function VirtualServerDetailsPanel({
                       resource={selectedTestResource}
                       serverId={server.id}
                       headingRef={componentTestHeadingRef}
-                      sourceName={getResourceSourceLabel(selectedTestResource)}
                       unavailableReason={getResourceReadUnavailableReason(selectedTestResource)}
                       onBack={() => {
                         restoreActionsFocusRef.current = true;
@@ -1273,14 +1265,12 @@ function VirtualServerResourceTestView({
   resource,
   serverId,
   headingRef,
-  sourceName,
   unavailableReason,
   onBack,
 }: {
   resource: Resource;
   serverId: string;
   headingRef: Ref<HTMLHeadingElement>;
-  sourceName: string;
   unavailableReason?: string;
   onBack: () => void;
 }) {
@@ -1324,7 +1314,6 @@ function VirtualServerResourceTestView({
       <ResourcePreviewPane
         resource={{ ...resource, uriTemplate: resource.uriTemplate ?? resource.uri_template }}
         serverId={serverId}
-        sourceName={sourceName}
         unavailableReason={unavailableReason}
       />
     </div>

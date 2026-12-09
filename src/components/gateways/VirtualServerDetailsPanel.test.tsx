@@ -1401,7 +1401,7 @@ describe("virtual server resource testing", () => {
     expect(screen.queryByRole("tab", { name: "Resources" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Read resource" }));
     expect(await screen.findByText("Project README content")).toBeInTheDocument();
-    expect(screen.getByText("Source: Project MCP")).toBeInTheDocument();
+    expect(screen.queryByText(/^Source:/)).not.toBeInTheDocument();
     expect(requests).toEqual([
       {
         jsonrpc: "2.0",

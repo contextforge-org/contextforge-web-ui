@@ -1435,7 +1435,7 @@ test.describe("Virtual Servers page", () => {
       await expect(
         panel.getByText("README from the selected virtual server", { exact: true }),
       ).toBeVisible();
-      await expect(panel.getByText("Source: github-mcp", { exact: true })).toHaveCount(1);
+      await expect(panel.getByText("Source: github-mcp", { exact: true })).toHaveCount(0);
       expect(requests).toEqual([
         {
           jsonrpc: "2.0",

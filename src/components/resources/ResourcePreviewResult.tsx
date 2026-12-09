@@ -11,7 +11,6 @@ import type { ResourceTestContent } from "@/api/resources";
 import type { ResourcePreviewState } from "./useResourcePreview";
 
 export interface ResourcePreviewResultProps {
-  sourceName?: string;
   preview: Pick<ResourcePreviewState, "result" | "error" | "hasRun">;
 }
 
@@ -70,7 +69,7 @@ function computeSize(content: ResourceTestContent): number {
  * Preview run; mirrors `PromptPreviewResult` with a MIME switch in
  * place of the `messages[]` render.
  */
-export function ResourcePreviewResult({ preview, sourceName }: ResourcePreviewResultProps) {
+export function ResourcePreviewResult({ preview }: ResourcePreviewResultProps) {
   const intl = useIntl();
   const { result, error, hasRun } = preview;
 
@@ -113,12 +112,6 @@ export function ResourcePreviewResult({ preview, sourceName }: ResourcePreviewRe
           {intl.formatMessage({ id: "resources.details.preview.renderMs" }, { ms: renderTimeMs })}
         </span>
       </div>
-
-      {result && sourceName && (
-        <p className="text-sm text-muted-foreground">
-          {intl.formatMessage({ id: "resources.details.read.source" }, { source: sourceName })}
-        </p>
-      )}
 
       {result &&
         (result.contents ?? [result.content]).map((content, index) => (
