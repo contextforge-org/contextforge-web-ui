@@ -123,7 +123,7 @@
   "resources.toast.deactivateError": "Error al desactivar el recurso",
   "resources.details.read.title": "Probar recurso",
   "resources.details.read.clear": "Limpiar",
-  "resources.details.read.clearAccessible": "Quitar el recurso seleccionado y volver a los componentes",
+  "resources.details.read.clearAccessible": "Limpiar el recurso seleccionado y volver a los componentes",
   "resources.details.read.sourceNote": "Prueba un recurso enviando una lectura a su fuente.",
   "resources.details.read.run": "Leer recurso",
   "resources.details.read.running": "Leyendo…",
