@@ -1282,7 +1282,11 @@ function VirtualServerResourceTestView({
       <div className="border-t border-border pt-4">
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-4">
-            <h3 ref={headingRef} tabIndex={-1} className="text-sm font-semibold text-foreground">
+            <h3
+              ref={headingRef}
+              tabIndex={-1}
+              className="rounded-sm text-sm font-semibold text-foreground outline-none focus-visible:outline-2 focus-visible:outline-ring"
+            >
               {intl.formatMessage({ id: "resources.details.read.title" })}
             </h3>
             <Button
