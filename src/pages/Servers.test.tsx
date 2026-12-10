@@ -2182,6 +2182,81 @@ describe("Servers", () => {
       expect(mockToastError).not.toHaveBeenCalled();
     });
 
+    it.each(["missing", "expired"])(
+      "hides backend refresh details for a %s OAuth token",
+      async (token) => {
+        const user = userEvent.setup();
+        setupOAuth({ token });
+        const raw =
+          "No OAuth tokens found for user private@example.com at /oauth/authorize/internal-id";
+        vi.spyOn(serversApi, "refreshTools").mockResolvedValue({
+          gatewayId: "server-0",
+          mcpServerId: "server-0",
+          durationMs: 1,
+          refreshedAt: "2026-12-06T00:00:00Z",
+          success: false,
+          error: raw,
+        });
+        renderWithRouter(<Servers />, "/app/servers?selected=server-0");
+        await user.click(await screen.findByRole("tab", { name: "Components" }));
+        await user.click(screen.getByRole("button", { name: "Refresh components" }));
+        expect(
+          await screen.findByText(/Authorize this server to see its tools, resources, and prompts/),
+        ).toBeVisible();
+        expect(screen.queryByText(raw)).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Retry refresh" })).not.toBeInTheDocument();
+        expect(screen.getAllByRole("button", { name: /^Authorize/ }).length).toBeGreaterThan(0);
+      },
+    );
+
+    it("offers authorization in the table toast without exposing backend details", async () => {
+      const user = userEvent.setup();
+      const { authorize } = setupOAuth();
+      vi.spyOn(serversApi, "refreshTools").mockResolvedValue({
+        gatewayId: "server-0",
+        mcpServerId: "server-0",
+        durationMs: 1,
+        refreshedAt: "2026-12-06T00:00:00Z",
+        success: false,
+        error: "private@example.com /oauth/internal",
+      });
+      renderWithRouter(<Servers />, "/app/servers");
+      await user.click(await screen.findByRole("button", { name: "Actions for Test Server 0" }));
+      await user.click(await screen.findByRole("menuitem", { name: /^Refresh$/i }));
+      await waitFor(() => expect(mockToastError).toHaveBeenCalledOnce());
+      const options = mockToastError.mock.calls[0][1];
+      if (!options?.action || typeof options.action !== "object" || !("onClick" in options.action))
+        throw new Error("Expected an authorization action");
+      expect(options.description).toBe(
+        "Authorize this server to see its tools, resources, and prompts.",
+      );
+      expect(options.action.label).toBe("Authorize");
+      const action = options.action;
+      await act(async () => action.onClick({} as never));
+      expect(authorize).toHaveBeenCalledWith("server-0");
+    });
+
+    it.each(["valid", "near_expiry"])(
+      "keeps refresh failure details for a %s token",
+      async (token) => {
+        const user = userEvent.setup();
+        setupOAuth({ token });
+        vi.spyOn(serversApi, "refreshTools").mockResolvedValue({
+          gatewayId: "server-0",
+          mcpServerId: "server-0",
+          durationMs: 1,
+          refreshedAt: "2026-12-06T00:00:00Z",
+          success: false,
+          error: "Connection refused",
+        });
+        renderWithRouter(<Servers />, "/app/servers");
+        await user.click(await screen.findByRole("button", { name: "Actions for Test Server 0" }));
+        await user.click(await screen.findByRole("menuitem", { name: /^Refresh$/i }));
+        await waitFor(() => expect(mockToastError).toHaveBeenCalledOnce());
+        expect(mockToastError.mock.calls[0][1]?.description).toBe("Connection refused");
+      },
+    );
+
     it("uses only a toast for table refresh failures", async () => {
       const user = userEvent.setup();
       setupOAuth();

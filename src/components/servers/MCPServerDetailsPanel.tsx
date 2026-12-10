@@ -168,7 +168,7 @@ export function MCPServerDetailsPanel({
   oauthAttempt?: OAuthAttempt;
   oauthValidation?: React.ReactNode;
   componentRefreshRevision?: number;
-  componentRefreshError?: { reason?: string };
+  componentRefreshError?: { reason?: string; authorizationRequired?: boolean };
   isRefreshing?: boolean;
   onRefresh?: () => Promise<void>;
   onRetryDiscovery?: () => Promise<void>;
@@ -443,14 +443,21 @@ export function MCPServerDetailsPanel({
                           .filter(Boolean)
                           .join(" ")}
                         action={
-                          !isRefreshing && onRetryDiscovery
+                          componentRefreshError.authorizationRequired && onAuthorize
                             ? {
                                 label: intl.formatMessage({
-                                  id: "mcpServer.components.retryRefresh",
+                                  id: "mcpServer.status.auth.authorize",
                                 }),
-                                onClick: () => void onRetryDiscovery(),
+                                onClick: () => void onAuthorize(),
                               }
-                            : undefined
+                            : !isRefreshing && onRetryDiscovery
+                              ? {
+                                  label: intl.formatMessage({
+                                    id: "mcpServer.components.retryRefresh",
+                                  }),
+                                  onClick: () => void onRetryDiscovery(),
+                                }
+                              : undefined
                         }
                       />
                     )}
