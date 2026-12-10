@@ -9,7 +9,9 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 import { api, ApiError, setCsrfToken } from "../api/client";
+import { featuresApi } from "../api/features";
 import { permissionsApi } from "../api/permissions";
+import type { FeatureFlags } from "../generated/types";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -83,6 +85,15 @@ interface AuthContextValue extends AuthState {
    * GET /rbac/my/permissions before suspecting the gate.
    */
   hasPermission: (perm: string) => boolean;
+  /** Deployment flags from GET /v1/auth/email/me; null before they land and on error. */
+  features?: FeatureFlags | null;
+  featuresLoading?: boolean;
+  /**
+   * Reads the flags again when they are unknown and no read is in flight, so a failed or
+   * timed-out read doesn't hold a gate shut for the rest of the session. A no-op once they
+   * are known, so callers can ask whenever they need them.
+   */
+  refreshFeatures?: () => void;
   /**
    * From GET /auth/session -- static per-deployment config, not per-user auth
    * state. Optional (not just possibly-false) so the many hand-built
@@ -99,6 +110,13 @@ interface PermissionsState {
   error: boolean;
 }
 
+interface FeaturesState {
+  features: FeatureFlags | null;
+  loading: boolean;
+  /** Bumped to ask for another read; the only field the read effect keys on. */
+  attempt: number;
+}
+
 interface SsoState {
   enabled: boolean;
   providerName?: string;
@@ -107,6 +125,9 @@ interface SsoState {
 // ---------------------------------------------------------------------------
 // Context
 // ---------------------------------------------------------------------------
+
+// Upper bound on the feature flag read, since gates hold their content back while it is in flight.
+const FEATURES_READ_TIMEOUT_MS = 10_000;
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -124,6 +145,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     permissions: [],
     loading: false,
     error: false,
+  });
+  const [features, setFeatures] = useState<FeaturesState>({
+    features: null,
+    loading: false,
+    attempt: 0,
   });
   // Kept separate from AuthState -- SSO config doesn't change on login/logout,
   // so it must not be wiped by their wholesale setState({...}) calls.
@@ -279,6 +305,58 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => controller.abort();
   }, [state.isAuthenticated, state.user, state.selectedTeamId]);
 
+  // Load deployment feature flags after authentication, and again on each attempt bump from
+  // refreshFeatures. Not team-scoped, so no refetch on a team change. Fail closed on error
+  // and on the deadline. Only `attempt` is a dependency, so the setFeatures calls below
+  // cannot re-trigger the effect.
+  useEffect(() => {
+    if (!state.isAuthenticated || !state.user) {
+      setFeatures({ features: null, loading: false, attempt: 0 });
+      return;
+    }
+
+    const controller = new AbortController();
+    let settled = false;
+    setFeatures((prev) => ({ ...prev, features: null, loading: true }));
+
+    const deadline = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      controller.abort();
+      setFeatures((prev) => ({ ...prev, features: null, loading: false }));
+    }, FEATURES_READ_TIMEOUT_MS);
+
+    featuresApi
+      .get({ signal: controller.signal })
+      .then((flags) => {
+        if (settled) return;
+        settled = true;
+        setFeatures((prev) => ({ ...prev, features: flags, loading: false }));
+      })
+      .catch((err) => {
+        if (settled) return;
+        settled = true;
+        if (err instanceof Error && err.name === "AbortError") return;
+        setFeatures((prev) => ({ ...prev, features: null, loading: false }));
+      })
+      .finally(() => {
+        window.clearTimeout(deadline);
+      });
+
+    return () => {
+      window.clearTimeout(deadline);
+      controller.abort();
+    };
+  }, [state.isAuthenticated, state.user, features.attempt]);
+
+  // The functional update reads the current state, so the callback stays stable and a caller
+  // that asks on every render (or on every drawer open) cannot stack requests or loop.
+  const refreshFeatures = useCallback(() => {
+    setFeatures((prev) =>
+      prev.features !== null || prev.loading ? prev : { ...prev, attempt: prev.attempt + 1 },
+    );
+  }, []);
+
   const hasPermission = useCallback(
     (perm: string): boolean => {
       // Fail closed while permissions are (re)loading or on error, so a team
@@ -301,6 +379,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       permissionsLoading: perms.loading,
       permissionsError: perms.error,
       hasPermission,
+      features: features.features,
+      featuresLoading: features.loading,
+      refreshFeatures,
       ssoEnabled: sso.enabled,
       ssoProviderName: sso.providerName,
     }),
@@ -312,6 +393,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSelectedTeamId,
       perms,
       hasPermission,
+      features,
+      refreshFeatures,
       sso,
     ],
   );

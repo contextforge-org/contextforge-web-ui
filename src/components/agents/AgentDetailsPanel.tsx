@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 import { useIntl } from "react-intl";
 import { Activity, EllipsisVertical, PanelRightClose, Plus } from "lucide-react";
@@ -6,9 +6,11 @@ import { toast } from "sonner";
 import { useAuth } from "@/auth/useAuth";
 import { agentsApi } from "@/api/agents";
 import { ApiError } from "@/api/client";
+import { useDelayedFlag } from "@/hooks/useDelayedFlag";
 import { useElementWidth } from "@/hooks/useElementWidth";
 import { useQuery } from "@/hooks/useQuery";
 import { cn } from "@/lib/utils";
+import { DRAWER_MOTION } from "@/lib/motion";
 import { extractApiErrorDetail } from "@/utils/errors";
 import { formatDateTime, formatLastSeen } from "@/utils/format";
 import { getTagLabels } from "@/utils/tags";
@@ -17,7 +19,6 @@ import type { RegisteredAgentCard, StoredAgentCard } from "@/types/agentCard";
 import type {
   A2AAgentPluginBindingListResponse,
   A2AAgentPluginBindingResponse,
-  CurrentUserResponse,
 } from "@/generated/types";
 import { AgentIcon } from "@/components/icons/AgentIcon";
 import {
@@ -87,6 +88,8 @@ const CAPABILITY_KEYS = ["streaming", "pushNotifications", "stateTransitionHisto
 const PLUGIN_MANAGE_PERMISSION = "tools.manage_plugins";
 const PLUGIN_READ_PERMISSION = "tools.read";
 const INVOKE_PERMISSION = "a2a.invoke";
+const SKELETON_DELAY_MS = 200;
+const FADE_IN_CLASS = "animate-in fade-in duration-200 motion-reduce:animate-none";
 
 // The shared focus ring keeps showing where keyboard focus is. Without its offset there is no
 // white gap between the ring and the pill.
@@ -191,7 +194,8 @@ export function AgentDetailsPanel({
   onAddSkill,
 }: AgentDetailsPanelProps) {
   const intl = useIntl();
-  const { hasPermission, permissionsLoading } = useAuth();
+  const { hasPermission, permissionsLoading, features, featuresLoading, refreshFeatures } =
+    useAuth();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const agentId = agent?.id ?? null;
@@ -250,14 +254,19 @@ export function AgentDetailsPanel({
   // The Try it tab calls the agent, so it needs a2a.invoke, and A2A switched on. The route
   // stays mounted when A2A is off, so only the deployment's feature flags say.
   const canInvoke = !permissionsLoading && hasPermission(INVOKE_PERMISSION);
-  const { data: me, isLoading: meLoading } = useQuery<CurrentUserResponse>(
-    open && agentId && canInvoke ? "/v1/auth/email/me" : null,
-  );
-  const showTryIt = canInvoke && me?.features?.a2a === true;
+  // A read that failed or hit its deadline leaves the flags unknown for the rest of the
+  // session, which would keep Try it hidden until a reload, so ask again on each open. The
+  // context ignores the call once the flags are known or while a read is in flight. Before
+  // paint, so the retry's pending state lands in the opening frame instead of showing
+  // Definition for one frame and then taking it away again.
+  useLayoutEffect(() => {
+    if (open && canInvoke) refreshFeatures?.();
+  }, [open, canInvoke, refreshFeatures]);
+  const showTryIt = canInvoke && features?.a2a === true;
   // Until both checks settle the tabs are not known, so the panel holds back rather than
-  // showing Definition and then swapping to Try it under the reader's focus. A failed or
-  // timed-out request also stops loading, so it settles on Definition instead of hanging.
-  const tabsPending = permissionsLoading || (canInvoke && meLoading);
+  // showing Definition and then swapping to Try it under the reader's focus.
+  const tabsPending = permissionsLoading || (canInvoke && featuresLoading === true);
+  const showSkeleton = useDelayedFlag(tabsPending, SKELETON_DELAY_MS);
   const [activeTab, setActiveTab] = useState("tryIt");
   // Another agent, or a closed panel, starts back on Try it.
   useEffect(() => {
@@ -464,7 +473,8 @@ export function AgentDetailsPanel({
         aria-hidden="true"
         onClick={onClose}
         className={cn(
-          "absolute inset-0 z-10 bg-black/50 transition-opacity duration-150 supports-backdrop-filter:backdrop-blur-xs",
+          "absolute inset-0 z-10 bg-black/50 transition-opacity supports-backdrop-filter:backdrop-blur-xs",
+          DRAWER_MOTION,
           "data-[state=open]:opacity-100 data-[state=closed]:opacity-0 data-[state=closed]:pointer-events-none",
         )}
       />
@@ -477,7 +487,8 @@ export function AgentDetailsPanel({
         data-state={open ? "open" : "closed"}
         className={cn(
           "absolute inset-y-0 right-0 z-20 flex w-[min(1236px,calc(100%-2rem))] border-l border-border bg-popover text-[13px] shadow-lg",
-          "transition-transform duration-200 ease-out",
+          "transition-transform",
+          DRAWER_MOTION,
           "data-[state=open]:translate-x-0 data-[state=closed]:translate-x-full",
           "data-[state=closed]:pointer-events-none",
         )}
@@ -573,9 +584,20 @@ export function AgentDetailsPanel({
 
               <div className="my-8 h-px bg-border" />
 
-              <Tabs value={tab} onValueChange={setActiveTab}>
-                {tabsPending && (
-                  <Skeleton aria-hidden="true" className="mb-8 h-10 w-[248px] rounded-md" />
+              <Tabs
+                value={tab}
+                onValueChange={setActiveTab}
+                className={cn(!tabsPending && FADE_IN_CLASS)}
+              >
+                {tabsPending && showSkeleton && (
+                  <div aria-hidden="true" className={FADE_IN_CLASS}>
+                    <Skeleton className="mb-8 h-10 w-[248px] rounded-md" />
+                    <div className="space-y-3">
+                      <Skeleton className="h-4 w-32" />
+                      <Skeleton className="h-[86px] w-full rounded-xl" />
+                      <Skeleton className="h-4 w-64" />
+                    </div>
+                  </div>
                 )}
                 {showTryIt && (
                   <TabsList className="mb-8 inline-flex h-10 w-[248px] items-center gap-0 rounded-md bg-muted p-1">
