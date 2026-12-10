@@ -137,6 +137,40 @@ describe("agentsApi", () => {
     });
   });
 
+  describe("getTask / replyToTask", () => {
+    it("reads one task and spells its state the way the screens do", async () => {
+      mockFetch.mockResolvedValueOnce(
+        json({ id: "t1", status: { state: "TASK_STATE_INPUT_REQUIRED" } }),
+      );
+
+      const task = await agentsApi.getTask("a1", "t1");
+
+      expect(task.status.state).toBe("input-required");
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.stringMatching(/\/api\/v1\/a2a\/a1\/tasks\/t1$/),
+        expect.objectContaining({ method: "GET" }),
+      );
+    });
+
+    it("POSTs the answer as text to the task's messages route and returns the reply unread", async () => {
+      const reply = { task: { id: "t 1", status: { state: "working" } } };
+      mockFetch.mockResolvedValueOnce(json(reply));
+
+      await expect(agentsApi.replyToTask("a1", "t 1", "Paris")).resolves.toEqual(reply);
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.stringMatching(/\/api\/v1\/a2a\/a1\/tasks\/t%201\/messages$/),
+        expect.objectContaining({ method: "POST", body: JSON.stringify({ text: "Paris" }) }),
+      );
+    });
+
+    it("rejects an unsafe agent id before any request", () => {
+      expect(() => agentsApi.replyToTask("../a1", "t1", "x")).toThrow("Invalid agent ID format");
+      expect(() => agentsApi.getTask("../a1", "t1")).toThrow("Invalid agent ID format");
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+  });
+
   describe("deletePluginBinding", () => {
     it("DELETEs /v1/a2a-agents/plugin-bindings/:id", async () => {
       mockFetch.mockResolvedValueOnce(json({ id: "b1" }));

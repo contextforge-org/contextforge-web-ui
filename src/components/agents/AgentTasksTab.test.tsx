@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
@@ -27,7 +27,7 @@ const serveTasks = (tasks: AgentTask[]) =>
   });
 
 describe("AgentTasksTab", () => {
-  it("lists tasks with their state and offers Dismiss on tasks that are not finished, and Reply only on tasks that need input", async () => {
+  it("lists tasks with their state and offers Dismiss on tasks that are not finished, and Reply only on tasks that wait for the caller", async () => {
     server.use(
       http.get(TASKS_URL, () =>
         HttpResponse.json({
@@ -45,15 +45,15 @@ describe("AgentTasksTab", () => {
         }),
       ),
     );
-    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
 
     expect(await screen.findByText("Input required", { selector: "p" })).toBeInTheDocument();
     expect(screen.getByText("Which repo?")).toBeInTheDocument();
     expect(screen.getByText("Task running", { selector: "p" })).toBeInTheDocument();
     // working and input-required; not completed, failed, canceled or rejected.
     expect(screen.getAllByRole("button", { name: /^Dismiss/ })).toHaveLength(2);
-    expect(screen.getAllByRole("button", { name: "Reply" })).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "Reply" })).toBeDisabled();
+    expect(screen.getAllByRole("button", { name: /^Reply/ })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /^Reply/ })).toBeEnabled();
   });
 
   it("keeps input-required tasks under Require input and auth-required ones under Warnings", async () => {
@@ -64,7 +64,7 @@ describe("AgentTasksTab", () => {
         task("t3", "auth-required"),
       ]),
     );
-    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
     await screen.findByText("Task running", { selector: "p" });
     await userEvent.click(screen.getByRole("tab", { name: /Require input/ }));
     expect(screen.getByText("Input required", { selector: "p" })).toBeInTheDocument();
@@ -83,7 +83,7 @@ describe("AgentTasksTab", () => {
         { id: "t2", status: { state: "TASK_STATE_COMPLETED" } },
       ] as unknown as AgentTask[]),
     );
-    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
 
     expect(await screen.findByText("Input required", { selector: "p" })).toBeInTheDocument();
     // The completed task is finished, so it has no Dismiss.
@@ -96,7 +96,7 @@ describe("AgentTasksTab", () => {
         HttpResponse.json({ tasks: [task("t1", "working")], nextPageToken: "next" }),
       ),
     );
-    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
     await screen.findByText("Task running", { selector: "p" });
     // A count of the pages read so far would mislead, so the tab shows none.
     expect(screen.getByRole("tab", { name: "Errors" })).toBeInTheDocument();
@@ -105,11 +105,24 @@ describe("AgentTasksTab", () => {
     expect(await screen.findByText(/Load more to look further/)).toBeInTheDocument();
   });
 
-  it("offers Dismiss without Reply on running and sign-in-blocked tasks", async () => {
-    server.use(serveTasks([task("t1", "submitted"), task("t2", "auth-required")]));
-    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
-    expect(await screen.findAllByRole("button", { name: /^Dismiss/ })).toHaveLength(2);
-    expect(screen.queryByRole("button", { name: "Reply" })).not.toBeInTheDocument();
+  it("offers Reply on input-required and auth-required tasks, and renders no Reply on any other state", async () => {
+    server.use(
+      serveTasks([
+        task("t1", "submitted"),
+        task("t2", "working"),
+        task("t3", "input-required"),
+        task("t4", "auth-required"),
+        task("t5", "completed"),
+        task("t6", "canceled"),
+        task("t7", "failed"),
+        task("t8", "rejected"),
+      ]),
+    );
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
+    await screen.findByText("Input required", { selector: "p" });
+    const replies = screen.getAllByRole("button", { name: /^Reply/ });
+    expect(replies).toHaveLength(2);
+    replies.forEach((button) => expect(button).toBeEnabled());
   });
 
   it("lets a severity the response gives decide between Errors and Warnings", async () => {
@@ -119,7 +132,7 @@ describe("AgentTasksTab", () => {
         task("t2", "failed"),
       ]),
     );
-    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
     await screen.findByText("Task rejected", { selector: "p" });
     await userEvent.click(screen.getByRole("tab", { name: /Errors/ }));
     await screen.findByText("Task failed", { selector: "p" });
@@ -140,7 +153,7 @@ describe("AgentTasksTab", () => {
         });
       }),
     );
-    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
     await screen.findByText("Task running", { selector: "p" });
     await userEvent.click(screen.getByRole("tab", { name: /Require input/ }));
     await screen.findByText("Input required", { selector: "p" });
@@ -165,7 +178,7 @@ describe("AgentTasksTab", () => {
         });
       }),
     );
-    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
     await screen.findByText("Task running", { selector: "p" });
     await userEvent.click(screen.getByRole("tab", { name: /Errors/ }));
     await screen.findByText("Task failed", { selector: "p" });
@@ -175,7 +188,7 @@ describe("AgentTasksTab", () => {
 
   it("keeps the page-size select, and its focus, while the list reloads", async () => {
     server.use(serveTasks([task("t1", "working")]));
-    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
     await screen.findByText("Task running", { selector: "p" });
     const select = screen.getByLabelText("Per page:");
     select.focus();
@@ -187,7 +200,7 @@ describe("AgentTasksTab", () => {
 
   it("gives every task's Dismiss button its own name, and puts each tab's results in a panel", async () => {
     server.use(serveTasks([task("a1", "input-required"), task("b2", "input-required")]));
-    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
     expect(await screen.findByRole("button", { name: /^Dismiss.*Task a1/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Dismiss.*Task b2/ })).toBeInTheDocument();
     expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
@@ -199,7 +212,7 @@ describe("AgentTasksTab", () => {
       serveTasks([task("t1", "input-required"), task("t2", "working")]),
       http.post(`${TASKS_URL}/t1/cancel`, () => HttpResponse.json(task("t1", "canceled"))),
     );
-    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
     await userEvent.click(await screen.findByRole("button", { name: /^Dismiss.*Task t1/ }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Dismiss task" }));
@@ -219,7 +232,7 @@ describe("AgentTasksTab", () => {
           : HttpResponse.json({ tasks: [task("t1", "working")], nextPageToken: "abc" });
       }),
     );
-    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
     await userEvent.click(await screen.findByRole("button", { name: "Load more tasks" }));
     await screen.findByText("Task completed", { selector: "p" });
     expect(screen.getByText("Task running", { selector: "p" })).toBeInTheDocument();
@@ -236,7 +249,7 @@ describe("AgentTasksTab", () => {
         return HttpResponse.json({ tasks: [task("t1", "working")], nextPageToken: "" });
       }),
     );
-    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
     await screen.findByText("Task running", { selector: "p" });
     await userEvent.selectOptions(screen.getByLabelText("Per page:"), "50");
     await waitFor(() => expect(sizes).toEqual(["10", "50"]));
@@ -249,7 +262,7 @@ describe("AgentTasksTab", () => {
       ),
       http.post(`${TASKS_URL}/t1/cancel`, () => HttpResponse.json(task("t1", "canceled"))),
     );
-    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
     await userEvent.click(await screen.findByRole("button", { name: /^Dismiss/ }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/The agent is not told/)).toBeInTheDocument();
@@ -268,7 +281,7 @@ describe("AgentTasksTab", () => {
         HttpResponse.json(task("t1", "completed", { metadata: { severity: "success" } })),
       ),
     );
-    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
     await userEvent.click(await screen.findByRole("button", { name: /^Dismiss/ }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Dismiss task" }));
@@ -283,19 +296,201 @@ describe("AgentTasksTab", () => {
         HttpResponse.json({ tasks: [task("t1", "input-required")], nextPageToken: "" }),
       ),
     );
-    const { unmount } = renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel={false} />);
+    const { unmount } = renderWithProviders(
+      <AgentTasksTab agentId="agent-1" canCancel={false} canReply={false} />,
+    );
     await screen.findByText("Input required", { selector: "p" });
     expect(screen.queryByRole("button", { name: /^Dismiss/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Reply/ })).not.toBeInTheDocument();
     unmount();
 
     server.use(http.get(TASKS_URL, () => HttpResponse.json({ tasks: [], nextPageToken: "" })));
-    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
     expect(await screen.findByText(/no tasks yet/)).toBeInTheDocument();
   });
 
   it("shows a permission message on 403", async () => {
     server.use(http.get(TASKS_URL, () => HttpResponse.json({ detail: "no" }, { status: 403 })));
-    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
     expect(await screen.findByText(/permission/i)).toBeInTheDocument();
+  });
+});
+
+describe("AgentTasksTab reply", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const MESSAGES_URL = (id: string) => `/api/v1/a2a/agent-1/tasks/${id}/messages`;
+
+  const waiting = (id: string, state: "input-required" | "auth-required", text: string) =>
+    task(id, state, { status: { state, message: { parts: [{ text }] } } });
+
+  const openReply = async (name = /^Reply/) => {
+    await userEvent.click(await screen.findByRole("button", { name }));
+    return screen.findByRole("dialog");
+  };
+
+  it("shows the state, the agent's message and an answer field, and sends the answer", async () => {
+    let sent: unknown;
+    server.use(
+      serveTasks([waiting("t1", "input-required", "Which repo?")]),
+      http.post(MESSAGES_URL("t1"), async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json({
+          result: {
+            kind: "task",
+            id: "t1",
+            status: { state: "completed", message: { role: "agent", parts: [{ text: "Done." }] } },
+          },
+        });
+      }),
+    );
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
+    const dialog = await openReply();
+
+    expect(within(dialog).getByText("Input required")).toBeInTheDocument();
+    expect(within(dialog).getByText("Which repo?")).toBeInTheDocument();
+    const field = within(dialog).getByRole("textbox", { name: /Your answer/ });
+    expect(field).not.toHaveAttribute("type", "password");
+    expect(within(dialog).queryByText(/agent receives the value/)).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Send answer" })).toBeDisabled();
+
+    await userEvent.type(field, "mcp-context-forge");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Send answer" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(sent).toEqual({ text: "mcp-context-forge" });
+    expect(toast.success).toHaveBeenCalledWith("Answer sent.");
+    // The row follows the state in the reply, and a finished task offers no Reply.
+    expect(await screen.findByText("Done.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Reply/ })).not.toBeInTheDocument();
+  });
+
+  it("masks the answer on an auth-required task and says the agent receives it", async () => {
+    server.use(serveTasks([waiting("t1", "auth-required", "Sign in to GitHub")]));
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
+    const dialog = await openReply();
+
+    expect(within(dialog).getByText("Sign in to GitHub")).toBeInTheDocument();
+    const field = within(dialog).getByLabelText(/Your answer \(hidden\)/);
+    expect(field).toHaveAttribute("type", "password");
+    expect(within(dialog).getByText("The agent receives the value you enter.")).toBeInTheDocument();
+  });
+
+  it("treats a 409 as a finished task: the row takes the current state and the dialog closes", async () => {
+    server.use(
+      serveTasks([waiting("t1", "input-required", "Which repo?")]),
+      http.post(MESSAGES_URL("t1"), () =>
+        HttpResponse.json(
+          { detail: "Task 't1' is in terminal state 'completed'" },
+          { status: 409 },
+        ),
+      ),
+      http.get("/api/v1/a2a/agent-1/tasks/t1", () =>
+        HttpResponse.json(task("t1", "completed", { metadata: { severity: "success" } })),
+      ),
+    );
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
+    const dialog = await openReply();
+    await userEvent.type(within(dialog).getByRole("textbox"), "late answer");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Send answer" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(toast.info).toHaveBeenCalledWith(
+      "The task finished before your answer was sent. State: Task completed.",
+    );
+    expect(await screen.findByText("Task completed", { selector: "p" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Reply/ })).not.toBeInTheDocument();
+  });
+
+  it("shows the error detail and keeps the dialog open with the answer in the field", async () => {
+    server.use(
+      serveTasks([waiting("t1", "input-required", "Which repo?")]),
+      http.post(MESSAGES_URL("t1"), () =>
+        HttpResponse.json({ detail: "Agent unreachable" }, { status: 400 }),
+      ),
+    );
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
+    const dialog = await openReply();
+    await userEvent.type(within(dialog).getByRole("textbox"), "my answer");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Send answer" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Agent unreachable");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(within(dialog).getByRole("textbox")).toHaveValue("my answer");
+    expect(within(dialog).getByRole("button", { name: "Send answer" })).toBeEnabled();
+  });
+
+  it("keeps the dialog open when the agent reports an error in a 200 reply", async () => {
+    server.use(
+      serveTasks([waiting("t1", "input-required", "Which repo?")]),
+      http.post(MESSAGES_URL("t1"), () =>
+        HttpResponse.json({
+          jsonrpc: "2.0",
+          id: 1,
+          error: { code: -32602, message: "Bad answer" },
+        }),
+      ),
+    );
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
+    const dialog = await openReply();
+    await userEvent.type(within(dialog).getByRole("textbox"), "x");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Send answer" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Bad answer");
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(within(dialog).getByRole("textbox")).toHaveValue("x");
+  });
+
+  it("never puts the answer in the console, in storage or in a toast", async () => {
+    const secret = "s3cr3t-value-123"; // pragma: allowlist secret
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    server.use(
+      serveTasks([waiting("t1", "auth-required", "Sign in")]),
+      http.post(MESSAGES_URL("t1"), () => HttpResponse.json({ detail: "nope" }, { status: 400 })),
+    );
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
+    const dialog = await openReply();
+    await userEvent.type(within(dialog).getByLabelText(/Your answer/), secret);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Send answer" }));
+    await within(dialog).findByRole("alert");
+
+    const logged = [log, error, warn]
+      .flatMap((spy) => spy.mock.calls)
+      .flat()
+      .map(String)
+      .join("\n");
+    expect(logged).not.toContain(secret);
+    const stored = [localStorage, sessionStorage]
+      .map((area) => JSON.stringify(Object.entries(area)))
+      .join("");
+    expect(stored).not.toContain(secret);
+    for (const method of [toast.success, toast.error, toast.info]) {
+      expect(JSON.stringify((method as ReturnType<typeof vi.fn>).mock.calls)).not.toContain(secret);
+    }
+    log.mockRestore();
+    error.mockRestore();
+    warn.mockRestore();
+  });
+
+  it("closes without sending on Cancel", async () => {
+    let called = false;
+    server.use(
+      serveTasks([waiting("t1", "input-required", "Which repo?")]),
+      http.post(MESSAGES_URL("t1"), () => {
+        called = true;
+        return HttpResponse.json({});
+      }),
+    );
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
+    const dialog = await openReply();
+    await userEvent.type(within(dialog).getByRole("textbox"), "draft");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(called).toBe(false);
   });
 });
