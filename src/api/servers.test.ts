@@ -206,6 +206,23 @@ describe("serversApi", () => {
       );
     });
 
+    it("passes cancellation through to the discovery request", async () => {
+      const controller = new AbortController();
+      mockFetch.mockImplementation(
+        (_url, options) =>
+          new Promise((_resolve, reject) => {
+            options.signal.addEventListener("abort", () =>
+              reject(new DOMException("Aborted", "AbortError")),
+            );
+          }),
+      );
+      const request = serversApi.fetchToolsAfterOAuth("server-abc", controller.signal);
+      const failure = expect(request).rejects.toMatchObject({ name: "AbortError" });
+      controller.abort();
+      await failure;
+      expect(mockFetch.mock.calls[0][1].signal).toBe(controller.signal);
+    });
+
     it("throws ApiError on non-2xx response", async () => {
       const mockResponse = new Response(
         JSON.stringify({ detail: "Gateway not found: server-xyz" }),
@@ -254,6 +271,69 @@ describe("serversApi", () => {
           }),
         );
       }
+
+      it("ignores late broadcast failures during a retry and another server's attempt", async () => {
+        const channels: { onmessage: ((e: MessageEvent) => void) | null; closed: boolean }[] = [];
+        vi.stubGlobal(
+          "BroadcastChannel",
+          class {
+            onmessage: ((e: MessageEvent) => void) | null = null;
+            closed = false;
+            constructor() {
+              channels.push(this);
+            }
+            close() {
+              this.closed = true;
+            }
+          },
+        );
+        const old = serversApi.triggerOAuthAuthorization("server-123", mockAuthPopup());
+        const timeout = expect(old).rejects.toBeInstanceOf(OAuthTimeoutError);
+        await vi.advanceTimersByTimeAsync(OAUTH_AUTHORIZATION_TIMEOUT_MS);
+        await timeout;
+        let nonce = 0;
+        mockFetch.mockImplementation((url: string) =>
+          Promise.resolve(
+            url.includes("authorize-nonce") ? nonceResponse(`new-${++nonce}`) : new Response("{}"),
+          ),
+        );
+        const retryPopup = mockAuthPopup();
+        const otherPopup = mockAuthPopup();
+        const settled = vi.fn();
+        const retry = serversApi
+          .triggerOAuthAuthorization("server-123", retryPopup)
+          .then(settled, settled);
+        const other = serversApi
+          .triggerOAuthAuthorization("other-server", otherPopup)
+          .then(settled, settled);
+        await vi.advanceTimersByTimeAsync(0);
+        const broadcast = (attemptId?: string) =>
+          channels
+            .filter((c) => !c.closed)
+            .forEach((c) =>
+              c.onmessage?.({
+                data: {
+                  type: "oauth_callback",
+                  status: "error",
+                  error: "access_denied",
+                  attemptId,
+                },
+              } as MessageEvent),
+            );
+        broadcast("test-nonce"); // Timed-out popup.
+        broadcast(); // Legacy / uncorrelated popup.
+        await vi.advanceTimersByTimeAsync(0);
+        expect(settled).not.toHaveBeenCalled();
+        broadcast("new-1");
+        await vi.advanceTimersByTimeAsync(0);
+        expect(settled).toHaveBeenCalledOnce();
+        expect(settled).toHaveBeenCalledWith(expect.any(OAuthAuthorizationError));
+        callback(otherPopup);
+        await Promise.all([retry, other]);
+        expect(settled).toHaveBeenCalledTimes(2);
+        expect(settled).toHaveBeenLastCalledWith(expect.objectContaining({ status: "success" }));
+        expect(vi.getTimerCount()).toBe(0);
+      });
 
       it("times out a silent open popup and releases all attempt resources", async () => {
         const popup = mockAuthPopup();
@@ -743,6 +823,7 @@ describe("serversApi", () => {
               status: "error",
               error: "access_denied",
               errorDescription: "The user denied access",
+              attemptId: "test-nonce",
             },
           } as MessageEvent),
         );

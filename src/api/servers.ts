@@ -323,9 +323,10 @@ export const serversApi = {
   // prettier-ignore
   fetchToolsAfterOAuth: ( // pragma: allowlist secret
     id: string,
+    signal?: AbortSignal,
   ): Promise<{ success: boolean; message: string }> => {
     const validId = validateServerId(id);
-    return api.post(`/oauth/fetch-tools/${validId}`);
+    return api.post(`/oauth/fetch-tools/${validId}`, undefined, { signal });
   },
 
   /**
@@ -374,6 +375,8 @@ export const serversApi = {
       }
 
       let settled = false;
+      // The consumed authorize nonce identifies this popup across opener isolation.
+      let attemptId: string | undefined;
       let channel: BroadcastChannel | undefined;
       let closePollTimeout: ReturnType<typeof setTimeout> | undefined;
       const requests = new AbortController();
@@ -424,7 +427,14 @@ export const serversApi = {
         channel = new BroadcastChannel(OAUTH_CALLBACK_CHANNEL);
         channel.onmessage = (event: MessageEvent) => {
           const data = event.data as OAuthCallbackResult;
-          if (!data || data.type !== "oauth_callback" || data.status !== "error") return;
+          if (
+            !data ||
+            data.type !== "oauth_callback" ||
+            data.status !== "error" ||
+            !attemptId ||
+            data.attemptId !== attemptId
+          )
+            return;
           settle(new OAuthAuthorizationError(data.error, data.errorDescription, data));
         };
       } catch {
@@ -470,6 +480,7 @@ export const serversApi = {
 
       nonceRequest
         .then(async ({ nonce }) => {
+          attemptId = nonce;
           baseline = await baselineRead;
           if (settled || authWindow.closed) return;
           authWindow.location.href = `/oauth/authorize/${validId}?popup=true&nonce=${encodeURIComponent(nonce)}`;
@@ -487,6 +498,7 @@ export const serversApi = {
 export interface OAuthCallbackResult {
   type: "oauth_callback";
   status: "success" | "error";
+  attemptId?: string;
   gatewayId?: string;
   gatewayName?: string;
   error?: string;

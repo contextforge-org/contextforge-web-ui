@@ -1439,14 +1439,24 @@ describe("useMCPServerForm", () => {
           await waitFor(() => expect(result.current.oauthPending).toBe(false));
           expect(result.current.oauthNotification).toEqual({
             type: "error",
-            message: messages["mcpServer.oauth.timeout"],
+            message: messages["mcpServer.oauth.setupTimeout"],
           });
           expect(onSuccess).not.toHaveBeenCalled();
+          const activate = vi
+            .spyOn(serversApi, "toggleEnabled")
+            .mockResolvedValue({ status: "success", message: "Activated" });
+          const discover = vi
+            .spyOn(serversApi, "fetchToolsAfterOAuth")
+            .mockResolvedValue({ success: true, message: "Discovered" });
+          authorize.mockResolvedValue({ type: "oauth_callback", status: "success" });
           await act(async () => {
             await result.current.handleSubmit(event, onSuccess);
           });
           expect(authorize).toHaveBeenCalledTimes(2);
           expect(authorize).toHaveBeenLastCalledWith("timeout-gateway");
+          expect(activate).toHaveBeenCalledWith("timeout-gateway", true);
+          expect(discover).toHaveBeenCalledWith("timeout-gateway");
+          expect(onSuccess).toHaveBeenCalledOnce();
         },
       );
 

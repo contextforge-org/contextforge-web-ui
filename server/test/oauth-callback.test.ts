@@ -10,7 +10,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 let upstream: Server;
 let upstreamOrigin: string;
@@ -19,6 +19,15 @@ let lastRequest: { path: string; headers: IncomingMessage["headers"] } | undefin
 beforeAll(async () => {
   upstream = createServer((req: IncomingMessage, res) => {
     lastRequest = { path: req.url ?? "", headers: req.headers };
+
+    if (req.url?.startsWith("/oauth/authorize/")) {
+      const gatewayId = new URL(req.url, "http://upstream").pathname.split("/").at(-1);
+      res.writeHead(302, {
+        location: `https://idp.example.com/authorize?state=popup.${gatewayId}`,
+      });
+      res.end();
+      return;
+    }
 
     if (req.url?.startsWith("/oauth/callback?network-error")) {
       // No response at all -- destroying the socket is what makes fetch()
@@ -70,6 +79,27 @@ afterAll(() => new Promise<void>((resolve) => upstream.close(() => resolve())));
 async function buildApp() {
   const { buildTestApp } = await import("./helpers/build-app.js");
   return buildTestApp({ withProxy: true });
+}
+
+async function authorizePopup(app: Awaited<ReturnType<typeof buildApp>>, gatewayId: string) {
+  const { createSession } = await import("../src/lib/session-store.js");
+  const { mintOAuthAuthorizeNonce } = await import("../src/lib/oauth-authorize-nonce.js");
+  const sessionId = await createSession(app.redis as never, {
+    bearerToken: "test-bearer-token", // pragma: allowlist secret
+    user: { email: "user@example.com", isAdmin: false },
+  });
+  const nonce = await mintOAuthAuthorizeNonce(app.redis as never, sessionId);
+  const response = await app.fastify.inject({
+    method: "GET",
+    url: `/oauth/authorize/${gatewayId}?popup=true&nonce=${nonce}`,
+    headers: { cookie: `bff_sid=${sessionId}` },
+  });
+  expect(response.statusCode).toBe(302);
+  expect(response.headers.location).toBe(
+    `https://idp.example.com/authorize?state=popup.${gatewayId}`,
+  );
+  expect(lastRequest?.path).toBe(`/oauth/authorize/${gatewayId}?popup=true`);
+  return nonce;
 }
 
 describe("GET /oauth/callback", () => {
@@ -134,6 +164,7 @@ describe("GET /oauth/callback", () => {
 
   it("broadcasts the failure and closes an orphaned popup on error pages", async () => {
     const app = await buildApp();
+    const nonce = await authorizePopup(app, "xyz");
 
     const response = await app.fastify.inject({
       method: "GET",
@@ -144,7 +175,76 @@ describe("GET /oauth/callback", () => {
     // Not the success-path close script: the error is broadcast first.
     expect(response.body).toContain('new BroadcastChannel("contextforge_oauth_callback")');
     expect(response.body).toContain('status:"error"');
+    expect(response.body).toContain(`attemptId:${JSON.stringify(nonce)}`);
     expect(response.body).toMatch(/if\(!window\.opener\)\{try\{/);
+  });
+
+  it("keeps popup associations independent and consumes each callback association once", async () => {
+    const app = await buildApp();
+    const first = await authorizePopup(app, "first");
+    const second = await authorizePopup(app, "second");
+    const callback = (state: string) =>
+      app.fastify.inject({
+        method: "GET",
+        url: `/oauth/callback?structured-error=1&state=popup.${state}`,
+      });
+    const firstError = await callback("first");
+    expect(firstError.body).toContain(`attemptId:${JSON.stringify(first)}`);
+    expect(firstError.body).not.toContain(second);
+    const repeated = await callback("first");
+    expect(repeated.body).not.toContain("new BroadcastChannel");
+    const secondError = await callback("second");
+    expect(secondError.body).toContain(`attemptId:${JSON.stringify(second)}`);
+    expect(secondError.body).not.toContain(first);
+    const unassociated = await callback("unknown");
+    expect(unassociated.body).not.toContain("new BroadcastChannel");
+    expect(unassociated.body).toContain("window.close()");
+  });
+
+  it("releases a successful popup's association without broadcasting", async () => {
+    const app = await buildApp();
+    await authorizePopup(app, "success");
+    const success = await app.fastify.inject({
+      method: "GET",
+      url: "/oauth/callback?code=abc&state=popup.success",
+    });
+    expect(success.body).not.toContain("new BroadcastChannel");
+    const lateError = await app.fastify.inject({
+      method: "GET",
+      url: "/oauth/callback?structured-error=1&state=popup.success",
+    });
+    expect(lateError.body).not.toContain("new BroadcastChannel");
+  });
+
+  it("preserves callback and redirect behavior when correlation storage fails", async () => {
+    const app = await buildApp();
+    const { rememberOAuthPopupAttempt } = await import("../src/lib/oauth-upstream-forward.js");
+    const setex = vi.spyOn(app.redis, "setex").mockRejectedValue(new Error("unavailable"));
+    const payload = "redirect";
+    await expect(
+      rememberOAuthPopupAttempt(
+        {
+          url: "/oauth/authorize/xyz?nonce=consumed",
+          server: { redis: app.redis },
+          log: { warn: vi.fn() },
+        } as never,
+        {
+          statusCode: 302,
+          getHeader: () => "https://idp.example/authorize?state=popup.xyz",
+        } as never,
+        payload,
+      ),
+    ).resolves.toBe(payload);
+    expect(setex).toHaveBeenCalled();
+    setex.mockRestore();
+    vi.spyOn(app.redis, "getdel").mockRejectedValue(new Error("unavailable"));
+    const response = await app.fastify.inject({
+      method: "GET",
+      url: "/oauth/callback?code=abc&state=popup.xyz",
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toContain("window.opener&&window.opener.postMessage");
+    expect(response.body).not.toContain("new BroadcastChannel");
   });
 
   it("strips upstream Set-Cookie so mcpgateway's own cookie never reaches the browser", async () => {

@@ -407,6 +407,7 @@
   "mcpServer.oauth.failureTitle": "Falha na autorização OAuth de {name}",
   "mcpServer.oauth.tryAgain": "Tentar novamente",
   "mcpServer.oauth.timeout": "A autorização excedeu o tempo limite. Se você ainda estiver entrando, conclua na janela de autorização e atualize esta página. Caso contrário, tente novamente.",
+  "mcpServer.oauth.setupTimeout": "A autorização excedeu o tempo limite. Se você ainda estiver entrando, conclua na janela de autorização e salve este formulário novamente para concluir a configuração do servidor. Caso contrário, salve novamente para tentar de novo.",
   "mcpServer.oauth.dismiss": "Dispensar",
   "mcpServer.components.refresh": "Atualizar componentes",
   "mcpServer.components.refreshing": "Atualizando componentes…",

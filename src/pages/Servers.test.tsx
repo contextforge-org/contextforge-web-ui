@@ -1772,7 +1772,7 @@ describe("Servers", () => {
       );
       expect(screen.queryByRole("region", { name: /Test Server 0/i })).not.toBeInTheDocument();
       expect(screen.queryByText("OAuth authorization successful.")).not.toBeInTheDocument();
-      expect(discover).toHaveBeenCalledWith("server-0");
+      expect(discover).toHaveBeenCalledWith("server-0", expect.any(AbortSignal));
       expect(
         vi.mocked(api.get).mock.calls.filter(([path]) => path.startsWith("/v1/mcp-servers?"))
           .length,
@@ -1869,6 +1869,42 @@ describe("Servers", () => {
       );
     });
 
+    it("cancels superseded discovery and protects the replacement's refresh slot", async () => {
+      const user = userEvent.setup();
+      const { authorize, discover } = setupOAuth();
+      authorize.mockImplementation(async () => ({ type: "oauth_callback", status: "success" }));
+      const finishes: (() => void)[] = [];
+      discover.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finishes.push(() => resolve({ success: true, message: "Discovered" }));
+          }),
+      );
+      renderWithRouter(<Servers />);
+      const button = await screen.findByRole("button", { name: "Authorize Test Server 0" });
+      await user.click(button);
+      await waitFor(() => expect(discover).toHaveBeenCalledOnce());
+      const firstSignal = discover.mock.calls[0][1]!;
+      await waitFor(() => expect(button).toBeEnabled());
+      await user.click(button);
+      await waitFor(() => expect(discover).toHaveBeenCalledTimes(2));
+      expect(firstSignal.aborted).toBe(true);
+      expect(discover.mock.calls[1][1]!.aborted).toBe(false);
+      // Even if transport ignores cancellation, late cleanup must not release newer work.
+      await act(async () => finishes[0]());
+      await user.click(screen.getByRole("button", { name: "Actions for Test Server 0" }));
+      expect(
+        await screen.findByRole("menuitem", { name: /Refreshing Test Server 0/i }),
+      ).toHaveAttribute("aria-disabled", "true");
+      await act(async () => finishes[1]());
+      await waitFor(() =>
+        expect(screen.getByRole("menuitem", { name: /^Refresh$/i })).not.toHaveAttribute(
+          "aria-disabled",
+          "true",
+        ),
+      );
+    });
+
     it("releases authorization before stalled discovery and ignores the superseded refresh", async () => {
       const user = userEvent.setup();
       const { authorize, discover } = setupOAuth();
@@ -1904,6 +1940,12 @@ describe("Servers", () => {
         vi.mocked(api.get).mock.calls.filter(([path]) => path === "/v1/mcp-servers/server-0")
           .length;
       const readsBeforeCompletion = detailReads();
+      await user.click(screen.getByRole("button", { name: "Actions for Test Server 0" }));
+      expect(await screen.findByRole("menuitem", { name: /^Refresh$/i })).not.toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+      await user.keyboard("{Escape}");
       await act(async () => finishDiscovery());
       expect(detailReads()).toBe(readsBeforeCompletion);
       expect(button).toBeDisabled();
@@ -1943,7 +1985,9 @@ describe("Servers", () => {
       expect(button).toBeEnabled();
       expect(discover).not.toHaveBeenCalled();
       await user.click(within(dialog).getByRole("button", { name: "Try again" }));
-      await waitFor(() => expect(discover).toHaveBeenCalledWith("server-0"));
+      await waitFor(() =>
+        expect(discover).toHaveBeenCalledWith("server-0", expect.any(AbortSignal)),
+      );
       expect(authorize).toHaveBeenCalledTimes(2);
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });

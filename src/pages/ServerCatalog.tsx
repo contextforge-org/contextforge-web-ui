@@ -371,12 +371,16 @@ function CatalogPageLayout({
 }
 
 // Preserve popup-blocker guidance and use safe localized provider error mappings.
-function catalogOAuthErrorMessage(intl: IntlShape, error: unknown): string {
+function catalogOAuthErrorMessage(
+  intl: IntlShape,
+  error: unknown,
+  context: "authorization" | "setup" = "authorization",
+): string {
   if (error instanceof OAuthPopupBlockedError) {
     return intl.formatMessage({ id: "mcpServer.catalog.oauth.popupBlocked" });
   }
   if (error instanceof OAuthAuthorizationError) {
-    return oauthAuthorizationErrorMessage(intl, error);
+    return oauthAuthorizationErrorMessage(intl, error, context);
   }
   return intl.formatMessage({ id: "mcpServer.catalog.oauth.authorizationError" });
 }
@@ -913,7 +917,7 @@ export function ServerCatalog() {
         setOAuthFormNotification({
           id: `oauth:${oauthServer.id}`,
           type: "info",
-          message: catalogOAuthErrorMessage(intl, error),
+          message: catalogOAuthErrorMessage(intl, error, "setup"),
         });
         return false;
       }
@@ -959,7 +963,7 @@ export function ServerCatalog() {
         setOAuthFormNotification({
           id: `oauth:${oauthServer.id}`,
           type: "info",
-          message: catalogOAuthErrorMessage(intl, error),
+          message: catalogOAuthErrorMessage(intl, error, "setup"),
         });
         return false;
       } finally {

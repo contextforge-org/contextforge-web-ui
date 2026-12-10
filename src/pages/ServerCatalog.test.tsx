@@ -1182,12 +1182,22 @@ describe("ServerCatalog", () => {
         );
       }
       await user.click(within(form).getByRole("button", { name: messages["common.button.save"] }));
-      expect(await within(form).findByText(messages["mcpServer.oauth.timeout"])).toBeVisible();
+      expect(await within(form).findByText(messages["mcpServer.oauth.setupTimeout"])).toBeVisible();
       expect(popup.close).not.toHaveBeenCalled();
       expect(
         within(form).getByRole("button", { name: messages["common.button.save"] }),
       ).toBeEnabled();
       expect(mockToggleEnabled).not.toHaveBeenCalled();
+      mockTriggerOAuthAuthorization.mockResolvedValue({
+        type: "oauth_callback",
+        status: "success",
+      });
+      await user.click(within(form).getByRole("button", { name: messages["common.button.save"] }));
+      await waitFor(() =>
+        expect(mockToggleEnabled).toHaveBeenCalledWith("registered-server", true),
+      );
+      expect(mockFetchToolsAfterOAuth).toHaveBeenCalledWith("registered-server");
+      expect(mockRegisterCatalogServer).toHaveBeenCalledOnce();
     },
   );
 

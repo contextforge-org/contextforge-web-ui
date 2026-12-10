@@ -123,6 +123,9 @@ describe("OAuth authorization error details", () => {
     expect(oauthAuthorizationErrorMessage(localized, new OAuthTimeoutError())).toBe(
       messages["mcpServer.oauth.timeout"],
     );
+    expect(oauthAuthorizationErrorMessage(localized, new OAuthTimeoutError(), "setup")).toBe(
+      messages["mcpServer.oauth.setupTimeout"],
+    );
   });
 
   it("omits empty and duplicate descriptions", () => {

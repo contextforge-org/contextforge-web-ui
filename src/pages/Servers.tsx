@@ -80,7 +80,7 @@ export function Servers() {
       pending.clear();
     };
   }, []);
-  const pendingRefreshIds = useRef(new Set<string>());
+  const pendingRefreshIds = useRef(new Map<string, symbol>());
   const refreshKinds = useRef(new Map<string, "oauth" | "manual">());
   const [componentRevisions, setComponentRevisions] = useState<Record<string, number>>({});
   const [componentRefreshErrors, setComponentRefreshErrors] = useState<
@@ -302,20 +302,14 @@ export function Servers() {
 
   const discoverOAuthComponents = useCallback(
     async (id: string, signal?: AbortSignal) => {
-      if (!canUpdateServer || pendingRefreshIds.current.has(id)) return;
-      pendingRefreshIds.current.add(id);
+      if (!canUpdateServer || signal?.aborted || pendingRefreshIds.current.has(id)) return;
+      const owner = Symbol(id);
+      pendingRefreshIds.current.set(id, owner);
       refreshKinds.current.set(id, "oauth");
       setRefreshingServerIds((prev) => new Set(prev).add(id));
       setComponentRefreshErrors((prev) => ({ ...prev, [id]: undefined }));
-      try {
-        const result = await serversApi.fetchToolsAfterOAuth(id);
-        if (signal?.aborted) return;
-        if (result.success === false) throw new Error(result.message);
-        setComponentRevisions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
-      } catch (err) {
-        if (signal?.aborted) return;
-        setComponentRefreshErrors((prev) => ({ ...prev, [id]: { reason: sanitizeError(err) } }));
-      } finally {
+      const release = () => {
+        if (pendingRefreshIds.current.get(id) !== owner) return;
         pendingRefreshIds.current.delete(id);
         if (mounted.current)
           setRefreshingServerIds((prev) => {
@@ -323,6 +317,19 @@ export function Servers() {
             next.delete(id);
             return next;
           });
+      };
+      signal?.addEventListener("abort", release, { once: true });
+      try {
+        const result = await serversApi.fetchToolsAfterOAuth(id, signal);
+        if (signal?.aborted) return;
+        if (result.success === false) throw new Error(result.message);
+        setComponentRevisions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
+      } catch (err) {
+        if (signal?.aborted) return;
+        setComponentRefreshErrors((prev) => ({ ...prev, [id]: { reason: sanitizeError(err) } }));
+      } finally {
+        signal?.removeEventListener("abort", release);
+        release();
       }
     },
     [canUpdateServer],
@@ -476,7 +483,8 @@ export function Servers() {
   const handleRefresh = useCallback(
     async (id: string, source: "table" | "panel" = "table") => {
       if (pendingRefreshIds.current.has(id)) return;
-      pendingRefreshIds.current.add(id);
+      const owner = Symbol(id);
+      pendingRefreshIds.current.set(id, owner);
       refreshKinds.current.set(id, "manual");
       setComponentRefreshErrors((prev) => ({ ...prev, [id]: undefined }));
       setRefreshingServerIds((prev) => new Set(prev).add(id));
@@ -583,12 +591,14 @@ export function Servers() {
           });
         }
       } finally {
-        pendingRefreshIds.current.delete(id);
-        setRefreshingServerIds((prev) => {
-          const next = new Set(prev);
-          next.delete(id);
-          return next;
-        });
+        if (pendingRefreshIds.current.get(id) === owner) {
+          pendingRefreshIds.current.delete(id);
+          setRefreshingServerIds((prev) => {
+            const next = new Set(prev);
+            next.delete(id);
+            return next;
+          });
+        }
       }
     },
     [allServers, intl, patchServer],

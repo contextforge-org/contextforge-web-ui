@@ -56,7 +56,11 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { config } from "../../config.js";
 import { consumeOAuthAuthorizeNonce } from "../../lib/oauth-authorize-nonce.js";
 import { storeOAuthBinding } from "../../lib/oauth-binding.js";
-import { forwardOAuthGet, htmlizeOAuthPopupErrors } from "../../lib/oauth-upstream-forward.js";
+import {
+  forwardOAuthGet,
+  htmlizeOAuthPopupErrors,
+  rememberOAuthPopupAttempt,
+} from "../../lib/oauth-upstream-forward.js";
 import { isForbiddenCrossOrigin } from "../../lib/origin-guard.js";
 import { setNoStore } from "../../lib/no-store.js";
 import { upstreamAuthHeader } from "../../lib/upstream-auth.js";
@@ -72,7 +76,10 @@ interface AuthorizeQuerystring {
 export default async function oauthAuthorizeProxyRoute(fastify: FastifyInstance): Promise<void> {
   fastify.get<{ Params: AuthorizeParams; Querystring: AuthorizeQuerystring }>(
     "/oauth/authorize/:gatewayId",
-    { preHandler: fastify.sessionAuth, onSend: htmlizeOAuthPopupErrors },
+    {
+      preHandler: fastify.sessionAuth,
+      onSend: [htmlizeOAuthPopupErrors, rememberOAuthPopupAttempt],
+    },
     async (
       request: FastifyRequest<{ Params: AuthorizeParams; Querystring: AuthorizeQuerystring }>,
       reply: FastifyReply,
