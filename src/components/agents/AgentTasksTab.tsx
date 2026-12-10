@@ -5,7 +5,8 @@
  * The row follows the Recent Activity row. Its label and detail line are composed here from
  * the state, the message and the time the response carries; the tone comes from the severity
  * in the response. A filter other than All asks the gateway for those states, so it finds tasks
- * on pages not loaded yet. The counts on the other tabs cover the pages loaded in the All view.
+ * on pages not loaded yet. The counts on the other tabs, and the search, cover the pages loaded so far; a "+" and the
+ * empty text point to Load more.
  */
 
 import { useMemo, useRef, useState } from "react";
@@ -122,6 +123,10 @@ export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
     });
   }, [tasks, filter, search, intl]);
 
+  // A count covers the pages read so far; while more remain, it can still grow.
+  const countIsPartial = (id: TaskFilter) =>
+    (id === filter ? narrowed : everything).hasMore && id !== "all";
+
   const announcedCount = useDebouncedValue(visible.length, 300);
 
   const confirmCancel = async () => {
@@ -186,7 +191,9 @@ export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
     </p>
   ) : visible.length === 0 ? (
     <p className="border-t border-border py-6 text-sm text-muted-foreground">
-      {intl.formatMessage({ id: "agents.details.tasks.noMatches" })}
+      {intl.formatMessage({
+        id: hasMore ? "agents.details.tasks.noMatchesMore" : "agents.details.tasks.noMatches",
+      })}
     </p>
   ) : (
     <ul
@@ -274,7 +281,12 @@ export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
           {TASK_FILTERS.map((id) => (
             <TabsTrigger key={id} value={id} className={FILTER_TRIGGER_CLASS}>
               {intl.formatMessage({ id: `agents.details.tasks.filter.${id}` })}
-              {id !== "all" && <span>{counts[id]}</span>}
+              {id !== "all" && (
+                <span>
+                  {counts[id]}
+                  {countIsPartial(id) ? "+" : ""}
+                </span>
+              )}
             </TabsTrigger>
           ))}
         </TabsList>

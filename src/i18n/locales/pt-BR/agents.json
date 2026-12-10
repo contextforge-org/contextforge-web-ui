@@ -270,6 +270,7 @@
   "agents.details.tasks.error": "Não foi possível carregar as tarefas.",
   "agents.details.tasks.empty": "Este agente ainda não tem tarefas. Uma tarefa aparece aqui quando uma chamada ao agente a cria.",
   "agents.details.tasks.noMatches": "Nenhuma tarefa corresponde aos filtros.",
+  "agents.details.tasks.noMatchesMore": "Nenhuma tarefa carregada corresponde aos filtros. Carregue mais para continuar a busca.",
   "agents.details.tasks.noMessage": "Sem mensagem do agente.",
   "agents.details.tasks.search": "Pesquisar tarefas",
   "agents.details.tasks.resultCount": "{count, plural, =0 {Nenhuma tarefa exibida} one {# tarefa exibida} other {# tarefas exibidas}}",

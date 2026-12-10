@@ -96,7 +96,7 @@ const FADE_IN_CLASS = "animate-in fade-in duration-200 motion-reduce:animate-non
 // The shared focus ring keeps showing where keyboard focus is. Without its offset there is no
 // white gap between the ring and the pill.
 const SEGMENTED_TRIGGER_CLASS =
-  "flex-1 rounded-sm px-3 py-1.5 font-medium focus-visible:ring-offset-0 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm";
+  "min-w-[7rem] flex-1 rounded-sm px-3 py-1.5 font-medium focus-visible:ring-offset-0 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm";
 
 function DetailRow({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -612,12 +612,7 @@ export function AgentDetailsPanel({
                   </div>
                 )}
                 {showTabs && (
-                  <TabsList
-                    className={cn(
-                      "mb-8 inline-flex h-10 items-center gap-0 rounded-md bg-muted p-1",
-                      showTryIt && showTasks ? "w-[360px]" : "w-[248px]",
-                    )}
-                  >
+                  <TabsList className="mb-8 inline-flex h-10 max-w-full items-center gap-0 rounded-md bg-muted p-1">
                     {showTryIt && (
                       <TabsTrigger value="tryIt" className={SEGMENTED_TRIGGER_CLASS}>
                         {intl.formatMessage({ id: "agents.details.tab.tryIt" })}

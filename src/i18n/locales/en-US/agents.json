@@ -270,6 +270,7 @@
   "agents.details.tasks.error": "Tasks could not be loaded.",
   "agents.details.tasks.empty": "This agent has no tasks yet. A task appears here when a call to the agent creates one.",
   "agents.details.tasks.noMatches": "No tasks match your filters.",
+  "agents.details.tasks.noMatchesMore": "No loaded tasks match your filters. Load more to look further.",
   "agents.details.tasks.noMessage": "No message from the agent.",
   "agents.details.tasks.search": "Search tasks",
   "agents.details.tasks.resultCount": "{count, plural, =0 {No tasks shown} one {# task shown} other {# tasks shown}}",
