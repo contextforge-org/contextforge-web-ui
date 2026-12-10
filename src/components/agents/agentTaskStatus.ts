@@ -5,24 +5,28 @@
  * record the Recent Activity feed uses. Only the two waiting states have their own glyph.
  */
 
-import { KeyRoundIcon, MessageCircleQuestionIcon, OctagonIcon } from "lucide-react";
+import { MessageSquareMoreIcon } from "lucide-react";
 import type { ComponentType } from "react";
 
 import { ACTIVITY_STATUS_STYLE } from "@/components/dashboard/activityStatus";
 import type { AgentTask, AgentTaskSeverity, AgentTaskState } from "@/types/agentTask";
+import { formatCompactDuration } from "@/utils/format";
 
 const ERROR_STATES: readonly AgentTaskState[] = ["failed", "rejected"];
 
-const TERMINAL_STATES: readonly AgentTaskState[] = ["completed", "failed", "canceled", "rejected"];
-
-/** A task in a terminal state is finished: it offers no Dismiss. */
-export function isTerminalTask(task: AgentTask): boolean {
-  return TERMINAL_STATES.includes(task.status.state);
-}
+const WAITING_STATES: readonly AgentTaskState[] = ["input-required", "auth-required"];
 
 /** Waiting on the caller's answer: the Require input tab and the Reply action. */
 export function isInputRequiredTask(task: AgentTask): boolean {
   return task.status.state === "input-required";
+}
+
+/**
+ * The agent is waiting for an answer or sign-in. Only these tasks show
+ * Dismiss: cancel does not notify the agent, so a running task would keep running.
+ */
+export function isAwaitingCaller(task: AgentTask): boolean {
+  return WAITING_STATES.includes(task.status.state);
 }
 
 /** The severity the response carries, or none. */
@@ -73,21 +77,11 @@ export interface AgentTaskStyle {
   className: string;
 }
 
-// The same record the Recent Activity feed uses, except that an error is a plain octagon.
-const SEVERITY_STYLE: Record<AgentTaskSeverity, AgentTaskStyle> = {
-  ...ACTIVITY_STATUS_STYLE,
-  error: { Icon: OctagonIcon, className: "text-destructive" },
-};
-
 export function agentTaskStyle(task: AgentTask): AgentTaskStyle {
-  // A paused task is neither running nor failed, so it keeps a look of its own.
-  if (task.status.state === "input-required") {
-    return { Icon: MessageCircleQuestionIcon, className: "text-cyan-500" };
+  if (WAITING_STATES.includes(task.status.state)) {
+    return { Icon: MessageSquareMoreIcon, className: "text-status-icon" };
   }
-  if (task.status.state === "auth-required") {
-    return { Icon: KeyRoundIcon, className: "text-cyan-500" };
-  }
-  return SEVERITY_STYLE[effectiveSeverity(task)];
+  return ACTIVITY_STATUS_STYLE[effectiveSeverity(task)];
 }
 
 /** The agent's own words for the task, when the response carries any. */
@@ -103,4 +97,14 @@ export function agentTaskMessage(task: AgentTask): string {
 /** When the task last changed state, when the response says. */
 export function agentTaskTime(task: AgentTask): string | undefined {
   return task.status.timestamp;
+}
+
+/** How long a finished task ran. */
+export function agentTaskDuration(task: AgentTask): string | null {
+  const { createdAt, completedAt } = task.metadata ?? {};
+  if (!createdAt || !completedAt) return null;
+  const start = Date.parse(createdAt);
+  const end = Date.parse(completedAt);
+  if (Number.isNaN(start) || Number.isNaN(end)) return null;
+  return formatCompactDuration(end - start);
 }
