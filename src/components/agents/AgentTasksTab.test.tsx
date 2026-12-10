@@ -76,6 +76,35 @@ describe("AgentTasksTab", () => {
     expect(screen.queryByText("Input required", { selector: "p" })).not.toBeInTheDocument();
   });
 
+  it("reads an A2A 1.0 agent's TASK_STATE_ spelling as the state it means", async () => {
+    server.use(
+      serveTasks([
+        { id: "t1", status: { state: "TASK_STATE_INPUT_REQUIRED" } },
+        { id: "t2", status: { state: "TASK_STATE_COMPLETED" } },
+      ] as unknown as AgentTask[]),
+    );
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
+
+    expect(await screen.findByText("Input required", { selector: "p" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Require input/ })).toHaveTextContent("1");
+    // The completed task is finished, so it has no Dismiss.
+    expect(screen.getAllByRole("button", { name: /^Dismiss/ })).toHaveLength(1);
+  });
+
+  it("marks a count with + and says so when no loaded task matches while more pages remain", async () => {
+    server.use(
+      http.get(TASKS_URL, () =>
+        HttpResponse.json({ tasks: [task("t1", "working")], nextPageToken: "next" }),
+      ),
+    );
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
+    await screen.findByText("Task running", { selector: "p" });
+    expect(screen.getByRole("tab", { name: /Errors/ })).toHaveTextContent("0+");
+
+    await userEvent.type(screen.getByRole("searchbox"), "zzz");
+    expect(await screen.findByText(/Load more to look further/)).toBeInTheDocument();
+  });
+
   it("offers Dismiss without Reply on running and sign-in-blocked tasks", async () => {
     server.use(serveTasks([task("t1", "submitted"), task("t2", "auth-required")]));
     renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);

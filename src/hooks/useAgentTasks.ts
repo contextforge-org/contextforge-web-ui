@@ -61,6 +61,8 @@ export function useAgentTasks(
   const [error, setError] = useState<Error | null>(null);
   const [loadMoreError, setLoadMoreError] = useState<Error | null>(null);
   const generation = useRef(0);
+  // Aborts the read in flight, "Load more" included, when the list starts over or closes.
+  const controllerRef = useRef<AbortController | null>(null);
   const statesKey = states.join(",");
 
   useEffect(() => {
@@ -75,6 +77,7 @@ export function useAgentTasks(
       return;
     }
     const controller = new AbortController();
+    controllerRef.current = controller;
     const streams: StreamKey[] = statesKey ? (statesKey.split(",") as StreamKey[]) : [""];
     setIsLoading(true);
     Promise.all(
@@ -116,7 +119,12 @@ export function useAgentTasks(
     try {
       const responses = await Promise.all(
         pending.map(([stream, pageToken]) =>
-          agentsApi.listTasks(agentId, { state: stream || undefined, pageSize, pageToken }),
+          agentsApi.listTasks(agentId, {
+            state: stream || undefined,
+            pageSize,
+            pageToken,
+            signal: controllerRef.current?.signal,
+          }),
         ),
       );
       if (seq !== generation.current) return;
@@ -131,6 +139,7 @@ export function useAgentTasks(
       setCursors(next);
     } catch (err) {
       if (seq !== generation.current) return;
+      if (err instanceof Error && err.name === "AbortError") return;
       setLoadMoreError(err instanceof Error ? err : new Error(String(err)));
     } finally {
       if (seq === generation.current) setIsLoadingMore(false);
