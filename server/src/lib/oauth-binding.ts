@@ -30,32 +30,48 @@ function bindingRedisKey(sessionId: string, cookieName: string): string {
   return `${config.redisKeyPrefix}:oauth-binding:${sessionId}:${cookieName}`;
 }
 
+function popupAttemptKey(state: string): string {
+  return `${config.redisKeyPrefix}:oauth-popup-attempt:${createHash("sha256").update(state).digest("hex")}`;
+}
+
 export async function storeOAuthBinding(
   redis: RedisLike,
   sessionId: string,
   location: string | null,
   setCookies: string[],
   log: FastifyBaseLogger,
+  attemptId?: string,
 ): Promise<void> {
   const state = location && URL.canParse(location) && new URL(location).searchParams.get("state");
   if (!state) return;
   const name = bindingCookieName(state);
   const cookie = setCookies.find((c) => c.startsWith(`${name}=`));
-  if (!cookie) return;
-
-  const [pair = "", ...attributes] = cookie.split(";");
-  const value = pair.slice(name.length + 1);
-  if (!value) return;
-  const maxAge = attributes.map((a) => a.trim()).find((a) => /^max-age=/i.test(a));
-  const ttl = maxAge ? Number(maxAge.slice("max-age=".length)) : MAX_TTL_SECONDS;
-  const valid = Number.isSafeInteger(ttl) && ttl > 0;
-  if (!valid)
-    log.debug({ maxAge }, "OAuth binding cookie has an unusable Max-Age; using the default TTL");
-  await redis.setex(
-    bindingRedisKey(sessionId, name),
-    valid ? Math.min(ttl, MAX_TTL_SECONDS) : MAX_TTL_SECONDS,
-    value,
-  );
+  let ttl = MAX_TTL_SECONDS;
+  if (cookie) {
+    const [pair = "", ...attributes] = cookie.split(";");
+    const value = pair.slice(name.length + 1);
+    if (value) {
+      const maxAge = attributes.map((a) => a.trim()).find((a) => /^max-age=/i.test(a));
+      const requestedTtl = maxAge ? Number(maxAge.slice("max-age=".length)) : MAX_TTL_SECONDS;
+      const valid = Number.isSafeInteger(requestedTtl) && requestedTtl > 0;
+      if (!valid)
+        log.debug(
+          { maxAge },
+          "OAuth binding cookie has an unusable Max-Age; using the default TTL",
+        );
+      ttl = valid ? Math.min(requestedTtl, MAX_TTL_SECONDS) : MAX_TTL_SECONDS;
+      await redis.setex(bindingRedisKey(sessionId, name), ttl, value);
+    }
+  }
+  // Popup correlation shares the guarded state parse and the transaction's TTL.
+  // It also works with gateways that do not issue a binding cookie.
+  if (attemptId) {
+    try {
+      await redis.setex(popupAttemptKey(state), ttl, attemptId);
+    } catch {
+      log.warn("Could not correlate OAuth popup; using token-status fallback");
+    }
+  }
 }
 
 // Single-use (GETDEL): mcpgateway consumes the state on callback either way.
@@ -68,4 +84,11 @@ export async function consumeOAuthBinding(
   const name = bindingCookieName(state);
   const value = await redis.getdel(bindingRedisKey(sessionId, name));
   return value ? `${name}=${value}` : undefined;
+}
+
+export async function consumeOAuthPopupAttempt(
+  redis: RedisLike,
+  state: string,
+): Promise<string | null> {
+  return redis.getdel(popupAttemptKey(state));
 }

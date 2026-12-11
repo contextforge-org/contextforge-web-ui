@@ -56,11 +56,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { config } from "../../config.js";
 import { consumeOAuthAuthorizeNonce } from "../../lib/oauth-authorize-nonce.js";
 import { storeOAuthBinding } from "../../lib/oauth-binding.js";
-import {
-  forwardOAuthGet,
-  htmlizeOAuthPopupErrors,
-  rememberOAuthPopupAttempt,
-} from "../../lib/oauth-upstream-forward.js";
+import { forwardOAuthGet, htmlizeOAuthPopupErrors } from "../../lib/oauth-upstream-forward.js";
 import { isForbiddenCrossOrigin } from "../../lib/origin-guard.js";
 import { setNoStore } from "../../lib/no-store.js";
 import { upstreamAuthHeader } from "../../lib/upstream-auth.js";
@@ -78,7 +74,7 @@ export default async function oauthAuthorizeProxyRoute(fastify: FastifyInstance)
     "/oauth/authorize/:gatewayId",
     {
       preHandler: fastify.sessionAuth,
-      onSend: [htmlizeOAuthPopupErrors, rememberOAuthPopupAttempt],
+      onSend: htmlizeOAuthPopupErrors,
     },
     async (
       request: FastifyRequest<{ Params: AuthorizeParams; Querystring: AuthorizeQuerystring }>,
@@ -121,6 +117,7 @@ export default async function oauthAuthorizeProxyRoute(fastify: FastifyInstance)
             response.headers.get("location"),
             response.headers.getSetCookie(),
             request.log,
+            request.query.nonce,
           ),
         timeoutMs: config.oauthProxyTimeoutMs,
         logLabel: "OAuth authorize",

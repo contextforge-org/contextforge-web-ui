@@ -32,39 +32,11 @@
 // they're whatever status/body mcpgateway itself chose to send, not one of
 // these three BFF-generated cases.
 
-import { createHash } from "node:crypto";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
 import { config } from "../config.js";
 import { stripOAuthInboundHeaders } from "./inbound-headers.js";
-
-function popupAttemptKey(state: string): string {
-  return `${config.redisKeyPrefix}:oauth-popup-attempt:${createHash("sha256").update(state).digest("hex")}`;
-}
-
-// Associate the consumed nonce with the upstream state without changing the
-// provider's redirect or relying on window.opener surviving COOP isolation.
-export async function rememberOAuthPopupAttempt(
-  request: FastifyRequest,
-  reply: FastifyReply,
-  payload: unknown,
-): Promise<unknown> {
-  if (reply.statusCode < 300 || reply.statusCode >= 400) return payload;
-  const location = reply.getHeader("location");
-  if (typeof location !== "string") return payload;
-  const state = new URL(location, config.contextforgeUrl).searchParams.get("state");
-  const nonce = new URL(request.url, config.contextforgeUrl).searchParams.get("nonce");
-  if (state && nonce) {
-    // Outlive the UI deadline; abandoned flows expire without retaining raw state.
-    try {
-      await request.server.redis.setex(popupAttemptKey(state), 15 * 60, nonce);
-    } catch {
-      // Correlation is a fallback; never prevent the actual OAuth redirect.
-      request.log.warn("Could not correlate OAuth popup; using token-status fallback");
-    }
-  }
-  return payload;
-}
+import { consumeOAuthPopupAttempt } from "./oauth-binding.js";
 
 const OAUTH_POPUP_ERROR_MESSAGES: Record<number, { error: string; errorDescription: string }> = {
   401: {
@@ -146,7 +118,7 @@ export async function closeSeveredOAuthPopup(
   let attemptId: string | null = null;
   if (state) {
     try {
-      attemptId = await request.server.redis.getdel(popupAttemptKey(state));
+      attemptId = await consumeOAuthPopupAttempt(request.server.redis, state);
     } catch {
       // Keep forwarding the callback even if correlation storage is unavailable.
       request.log.warn("Could not correlate OAuth callback; using token-status fallback");

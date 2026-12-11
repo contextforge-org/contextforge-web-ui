@@ -89,6 +89,7 @@ async function authorizePopup(app: Awaited<ReturnType<typeof buildApp>>, gateway
     user: { email: "user@example.com", isAdmin: false },
   });
   const nonce = await mintOAuthAuthorizeNonce(app.redis as never, sessionId);
+  const setex = vi.spyOn(app.redis, "setex");
   const response = await app.fastify.inject({
     method: "GET",
     url: `/oauth/authorize/${gatewayId}?popup=true&nonce=${nonce}`,
@@ -99,6 +100,7 @@ async function authorizePopup(app: Awaited<ReturnType<typeof buildApp>>, gateway
     `https://idp.example.com/authorize?state=popup.${gatewayId}`,
   );
   expect(lastRequest?.path).toBe(`/oauth/authorize/${gatewayId}?popup=true`);
+  expect(setex).toHaveBeenCalledWith(expect.stringContaining(":oauth-popup-attempt:"), 300, nonce);
   return nonce;
 }
 
@@ -218,23 +220,18 @@ describe("GET /oauth/callback", () => {
 
   it("preserves callback and redirect behavior when correlation storage fails", async () => {
     const app = await buildApp();
-    const { rememberOAuthPopupAttempt } = await import("../src/lib/oauth-upstream-forward.js");
+    const { storeOAuthBinding } = await import("../src/lib/oauth-binding.js");
     const setex = vi.spyOn(app.redis, "setex").mockRejectedValue(new Error("unavailable"));
-    const payload = "redirect";
     await expect(
-      rememberOAuthPopupAttempt(
-        {
-          url: "/oauth/authorize/xyz?nonce=consumed",
-          server: { redis: app.redis },
-          log: { warn: vi.fn() },
-        } as never,
-        {
-          statusCode: 302,
-          getHeader: () => "https://idp.example/authorize?state=popup.xyz",
-        } as never,
-        payload,
+      storeOAuthBinding(
+        app.redis,
+        "session",
+        "https://idp.example/authorize?state=popup.xyz",
+        [],
+        { warn: vi.fn() } as never,
+        "consumed-nonce",
       ),
-    ).resolves.toBe(payload);
+    ).resolves.toBeUndefined();
     expect(setex).toHaveBeenCalled();
     setex.mockRestore();
     vi.spyOn(app.redis, "getdel").mockRejectedValue(new Error("unavailable"));

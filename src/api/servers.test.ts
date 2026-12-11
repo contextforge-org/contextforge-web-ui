@@ -359,6 +359,62 @@ describe("serversApi", () => {
         expect(vi.getTimerCount()).toBe(0);
       });
 
+      it("closes only the timed-out popup for the gateway being retried", async () => {
+        const first = mockAuthPopup();
+        const unrelated = mockAuthPopup();
+        const firstResult = serversApi.triggerOAuthAuthorization("retry-gateway", first);
+        const unrelatedResult = serversApi.triggerOAuthAuthorization("other-gateway", unrelated);
+        const firstTimeout = expect(firstResult).rejects.toBeInstanceOf(OAuthTimeoutError);
+        const otherTimeout = expect(unrelatedResult).rejects.toBeInstanceOf(OAuthTimeoutError);
+        await vi.advanceTimersByTimeAsync(OAUTH_AUTHORIZATION_TIMEOUT_MS);
+        await Promise.all([firstTimeout, otherTimeout]);
+        expect(first.close).not.toHaveBeenCalled();
+        expect(unrelated.close).not.toHaveBeenCalled();
+        const popup = mockAuthPopup();
+        vi.spyOn(window, "open").mockReturnValue(popup);
+        const result = serversApi.triggerOAuthAuthorization("retry-gateway");
+        const complete = vi.fn();
+        void result.then(complete);
+        expect(first.close).toHaveBeenCalledOnce();
+        expect(window.open).toHaveBeenCalledOnce();
+        expect(unrelated.close).not.toHaveBeenCalled();
+        callback(first);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(complete).not.toHaveBeenCalled();
+        callback(popup);
+        await expect(result).resolves.toMatchObject({ status: "success" });
+        const otherRetry = mockAuthPopup();
+        const otherResult = serversApi.triggerOAuthAuthorization("other-gateway", otherRetry);
+        expect(unrelated.close).toHaveBeenCalledOnce();
+        callback(otherRetry);
+        await expect(otherResult).resolves.toMatchObject({ status: "success" });
+        expect(vi.getTimerCount()).toBe(0);
+      });
+
+      it("continues retrying when isolation prevents closing the timed-out popup", async () => {
+        const first = mockAuthPopup();
+        first.close = vi.fn(() => {
+          throw new DOMException("Isolated", "SecurityError");
+        });
+        const original = serversApi.triggerOAuthAuthorization("isolated-gateway", first);
+        const timedOut = expect(original).rejects.toBeInstanceOf(OAuthTimeoutError);
+        await vi.advanceTimersByTimeAsync(OAUTH_AUTHORIZATION_TIMEOUT_MS);
+        await timedOut;
+        expect(first.close).not.toHaveBeenCalled();
+        const cancelled = new AbortController();
+        cancelled.abort();
+        await expect(
+          serversApi.triggerOAuthAuthorization("isolated-gateway", undefined, cancelled.signal),
+        ).rejects.toBeInstanceOf(OAuthCancelledError);
+        expect(first.close).not.toHaveBeenCalled();
+        const popup = mockAuthPopup();
+        const retry = serversApi.triggerOAuthAuthorization("isolated-gateway", popup);
+        expect(first.close).toHaveBeenCalledOnce();
+        callback(popup);
+        await expect(retry).resolves.toMatchObject({ status: "success" });
+        expect(vi.getTimerCount()).toBe(0);
+      });
+
       it("times out a stalled nonce and ignores its late response during a retry", async () => {
         let respond!: (response: Response) => void;
         mockFetch.mockImplementationOnce(
@@ -375,6 +431,7 @@ describe("serversApi", () => {
 
         const second = mockAuthPopup();
         const retry = serversApi.triggerOAuthAuthorization("server-123", second);
+        expect(first.close).toHaveBeenCalledOnce();
         const onSuccess = vi.fn();
         void retry.then(onSuccess);
         respond(nonceResponse("expired-nonce"));

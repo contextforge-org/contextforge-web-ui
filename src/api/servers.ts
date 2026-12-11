@@ -136,6 +136,8 @@ function authorizedSince(baseline: OAuthUserTokenStatus, current: OAuthUserToken
 // One live attempt per gateway. A new trigger ends the pending one as cancelled,
 // so retrying after closing the popup doesn't wait out the severed-popup grace period.
 const activeOAuthAttempts = new Map<string, () => void>();
+// Timeout leaves sign-in undisturbed; only an explicit retry closes that popup.
+const timedOutOAuthPopups = new Map<string, Window>();
 
 function openOAuthAuthorizationPopup(): Window {
   const width = 600;
@@ -366,6 +368,13 @@ export const serversApi = {
     const validId = validateServerId(id);
     if (signal?.aborted) return Promise.reject(new OAuthCancelledError());
     activeOAuthAttempts.get(validId)?.();
+    const timedOutPopup = timedOutOAuthPopups.get(validId);
+    timedOutOAuthPopups.delete(validId);
+    try {
+      timedOutPopup?.close();
+    } catch {
+      // COOP isolation may prevent access to the retained popup.
+    }
 
     return new Promise((resolve, reject) => {
       const authWindow = existingAuthWindow ?? openOAuthAuthorizationPopup();
@@ -396,6 +405,7 @@ export const serversApi = {
         if (settled) return;
         settled = true;
         cleanup();
+        if (result instanceof OAuthTimeoutError) timedOutOAuthPopups.set(validId, authWindow);
         if (closePopup) {
           try {
             authWindow.close();
