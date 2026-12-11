@@ -61,12 +61,17 @@ export function useAgentTasks(
   const [error, setError] = useState<Error | null>(null);
   const [loadMoreError, setLoadMoreError] = useState<Error | null>(null);
   const generation = useRef(0);
+  // A task the caller changed (answered, cancelled) outranks a list read that started before the
+  // change, which would bring the old state back. `clock` orders reads and changes.
+  const clock = useRef(0);
+  const replaced = useRef(new Map<string, { task: AgentTask; at: number }>());
   // Aborts the read in flight, "Load more" included, when the list starts over or closes.
   const controllerRef = useRef<AbortController | null>(null);
   const statesKey = states.join(",");
 
   useEffect(() => {
     const seq = ++generation.current;
+    const startedAt = ++clock.current;
     setTasks([]);
     setCursors({});
     setError(null);
@@ -96,7 +101,8 @@ export function useAgentTasks(
           if (response.nextPageToken) next[streams[i]] = response.nextPageToken;
         });
         const all = responses.flatMap((response) => response.tasks ?? []);
-        setTasks(streams.length > 1 ? mergeNewestFirst(all) : all);
+        const read = streams.length > 1 ? mergeNewestFirst(all) : all;
+        setTasks(keepChanges(read, replaced.current, startedAt));
         setCursors(next);
       })
       .catch((err: unknown) => {
@@ -114,6 +120,7 @@ export function useAgentTasks(
     const pending = Object.entries(cursors) as Array<[StreamKey, string]>;
     if (!agentId || pending.length === 0 || isLoadingMore) return;
     const seq = generation.current;
+    const startedAt = ++clock.current;
     setIsLoadingMore(true);
     setLoadMoreError(null);
     try {
@@ -134,7 +141,11 @@ export function useAgentTasks(
       });
       const added = responses.flatMap((response) => response.tasks ?? []);
       setTasks((prev) =>
-        statesKey.includes(",") ? mergeNewestFirst([...prev, ...added]) : dedupe(prev, added),
+        keepChanges(
+          statesKey.includes(",") ? mergeNewestFirst([...prev, ...added]) : dedupe(prev, added),
+          replaced.current,
+          startedAt,
+        ),
       );
       setCursors(next);
     } catch (err) {
@@ -147,6 +158,7 @@ export function useAgentTasks(
   }, [agentId, pageSize, cursors, isLoadingMore, statesKey]);
 
   const replaceTask = useCallback((task: AgentTask) => {
+    replaced.current.set(task.id, { task, at: ++clock.current });
     setTasks((prev) => prev.map((existing) => (existing.id === task.id ? task : existing)));
   }, []);
 
@@ -160,6 +172,18 @@ export function useAgentTasks(
     loadMore,
     replaceTask,
   };
+}
+
+/** Puts back the tasks the caller changed after the read began, which it cannot have seen. */
+function keepChanges(
+  read: AgentTask[],
+  changes: Map<string, { task: AgentTask; at: number }>,
+  startedAt: number,
+): AgentTask[] {
+  return read.map((task) => {
+    const change = changes.get(task.id);
+    return change && change.at > startedAt ? change.task : task;
+  });
 }
 
 function dedupe(prev: AgentTask[], added: AgentTask[]): AgentTask[] {

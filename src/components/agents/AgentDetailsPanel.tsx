@@ -815,7 +815,7 @@ export function AgentDetailsPanel({
 
                 {showTasks && agentId && open && (
                   <TabsContent value="tasks">
-                    <AgentTasksTab agentId={agentId} canCancel={canInvoke} />
+                    <AgentTasksTab agentId={agentId} canCancel={canInvoke} canReply={canInvoke} />
                   </TabsContent>
                 )}
               </Tabs>

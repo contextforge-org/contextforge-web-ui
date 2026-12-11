@@ -163,6 +163,35 @@ export const agentsApi = {
       .then(withNormalizedState);
   },
 
+  /** Read one task as the gateway holds it now. */
+  getTask: (id: string, taskId: string, signal?: AbortSignal): Promise<AgentTask> => {
+    return api
+      .get<AgentTask>(
+        `/v1/a2a/${validateAgentId(id)}/tasks/${encodeURIComponent(taskId)}`,
+        undefined,
+        signal,
+      )
+      .then(withNormalizedState);
+  },
+
+  /**
+   * Send the answer to a task that waits for input or authorization. The reply is the agent's
+   * own document, whose shape depends on its protocol version, so it comes back unread. A task
+   * already in a terminal state answers 409.
+   */
+  replyToTask: (
+    id: string,
+    taskId: string,
+    text: string,
+    signal?: AbortSignal,
+  ): Promise<unknown> => {
+    return api.post<unknown>(
+      `/v1/a2a/${validateAgentId(id)}/tasks/${encodeURIComponent(taskId)}/messages`,
+      { text },
+      { signal },
+    );
+  },
+
   /** Read one agent as the gateway holds it now. */
   get: (id: string): Promise<A2AAgentRead> => {
     return api.get(`/v1/a2a/${validateAgentId(id)}`);

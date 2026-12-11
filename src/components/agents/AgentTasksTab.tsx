@@ -1,6 +1,9 @@
 /**
  * AgentTasksTab — the agent drawer's Tasks tab: the agent's tasks with their state, filter
- * tabs, search, a way to cancel one that is not finished, and paging on the gateway's cursor.
+ * tabs, search, a way to cancel one that is not finished, a way to answer one that waits, and
+ * paging on the gateway's cursor.
+ *
+ * A task that waits for the caller offers Reply, which opens a dialog to answer it.
  *
  * The row follows the Recent Activity row. Its label and detail line are composed here from
  * the state, the message and the time the response carries; the tone comes from the severity
@@ -40,9 +43,11 @@ import {
   FILTER_STATES,
   isErrorTask,
   isInputRequiredTask,
+  isReplyableTask,
   isTerminalTask,
   isWarningTask,
 } from "./agentTaskStatus";
+import { AgentTaskReplyDialog } from "./AgentTaskReplyDialog";
 
 const TASK_FILTERS = ["all", "waiting", "error", "warning"] as const;
 type TaskFilter = (typeof TASK_FILTERS)[number];
@@ -58,6 +63,8 @@ interface AgentTasksTabProps {
   agentId: string;
   /** Whether the caller may cancel; omit the action otherwise. */
   canCancel: boolean;
+  /** Whether the caller may answer a waiting task; omit Reply otherwise. */
+  canReply: boolean;
 }
 
 // The active filter shows as a filled pill. Without the ring offset there is no white gap between
@@ -65,14 +72,15 @@ interface AgentTasksTabProps {
 const FILTER_TRIGGER_CLASS =
   "inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium focus-visible:ring-offset-0 data-[state=active]:bg-muted data-[state=active]:text-foreground";
 
-export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
+export function AgentTasksTab({ agentId, canCancel, canReply }: AgentTasksTabProps) {
   const intl = useIntl();
   const [pageSize, setPageSize] = useState<number>(AGENT_TASKS_DEFAULT_PAGE_SIZE);
   const [filter, setFilter] = useState<TaskFilter>("all");
   const [search, setSearch] = useState("");
   const [toCancel, setToCancel] = useState<AgentTask | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
-  // What had focus when the dialog opened, and the list to fall back to when it is gone.
+  const [toReply, setToReply] = useState<AgentTask | null>(null);
+  // What had focus when a dialog opened, and the list to fall back to when it is gone.
   const openerRef = useRef<HTMLElement | null>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
 
@@ -111,6 +119,13 @@ export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
   }, [tasks, filter, search, intl]);
 
   const announcedCount = useDebouncedValue(visible.length, 300);
+
+  // A task that leaves the list loses its buttons, so focus goes back to the opener only while it is there.
+  const restoreFocus = (event: Event) => {
+    event.preventDefault();
+    const opener = openerRef.current;
+    (opener?.isConnected ? opener : resultsRef.current)?.focus();
+  };
 
   const confirmCancel = async () => {
     if (!toCancel) return;
@@ -211,7 +226,7 @@ export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
                   {relative}
                 </time>
               )}
-              {((canCancel && !isTerminalTask(task)) || isInputRequiredTask(task)) && (
+              {((canCancel && !isTerminalTask(task)) || (canReply && isReplyableTask(task))) && (
                 <div className="flex items-center gap-2">
                   {canCancel && !isTerminalTask(task) && (
                     <Button
@@ -230,15 +245,20 @@ export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
                       </span>
                     </Button>
                   )}
-                  {/* Reserved for answering the task: the route is there (#6703), the tool path is not (#7785). */}
-                  {isInputRequiredTask(task) && (
+                  {canReply && isReplyableTask(task) && (
                     <Button
                       type="button"
                       size="xs"
-                      disabled
-                      title={intl.formatMessage({ id: "agents.details.tasks.reply.unavailable" })}
+                      onClick={(event) => {
+                        openerRef.current = event.currentTarget;
+                        setToReply(task);
+                      }}
                     >
                       {intl.formatMessage({ id: "agents.details.tasks.reply" })}
+                      <span className="sr-only">
+                        {" "}
+                        {label}, {taskIdFor(task)}
+                      </span>
                     </Button>
                   )}
                 </div>
@@ -343,12 +363,15 @@ export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
         isLoading={isCancelling}
         closeOnConfirm={false}
         onConfirm={confirmCancel}
-        // A dismissed task loses its button, so focus goes back to it only while it is there.
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          const opener = openerRef.current;
-          (opener?.isConnected ? opener : resultsRef.current)?.focus();
-        }}
+        onCloseAutoFocus={restoreFocus}
+      />
+
+      <AgentTaskReplyDialog
+        agentId={agentId}
+        task={toReply}
+        onClose={() => setToReply(null)}
+        onTaskChange={replaceTask}
+        onCloseAutoFocus={restoreFocus}
       />
     </Tabs>
   );
