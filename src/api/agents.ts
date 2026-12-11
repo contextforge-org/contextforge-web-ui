@@ -12,6 +12,8 @@ import type {
 import type { Visibility } from "@/types/server";
 import type { FetchCardResult } from "@/types/agentCard";
 import type { AgentSkill } from "@/components/agents/agentSkills";
+import { normalizeTaskState } from "@/components/agents/agentTestOutcome";
+import type { AgentTask, AgentTaskListResponse, AgentTaskState } from "@/types/agentTask";
 
 /**
  * Validates an agent ID to prevent path traversal and injection attacks
@@ -45,6 +47,22 @@ export type AgentUpdateBody = Partial<A2AAgentCreate> & {
   visibility?: Visibility;
   team_id?: string | null;
 };
+
+/**
+ * The gateway stores and returns the state as the agent sent it, so an A2A 1.0 agent's task
+ * arrives as `TASK_STATE_INPUT_REQUIRED`. The screens work on the hyphenated spelling.
+ */
+function withNormalizedState(task: AgentTask): AgentTask {
+  const state = normalizeTaskState(task.status?.state);
+  if (!state) return task;
+  return {
+    ...task,
+    status: {
+      ...task.status,
+      state: (state === "cancelled" ? "canceled" : state) as AgentTaskState,
+    },
+  };
+}
 
 export const agentsApi = {
   /**
@@ -102,6 +120,47 @@ export const agentsApi = {
    */
   updateSkills: (id: string, skills: AgentSkill[]): Promise<A2AAgentRead> => {
     return api.put(`/v1/a2a/${validateAgentId(id)}`, { skills });
+  },
+
+  /**
+   * One page of an agent's tasks, optionally only those in one `state`. `pageToken` is
+   * the previous page's `nextPageToken`; an empty `nextPageToken` in the reply marks the last page.
+   */
+  listTasks: (
+    id: string,
+    params: {
+      state?: AgentTaskState;
+      pageToken?: string;
+      pageSize?: number;
+      signal?: AbortSignal;
+    } = {},
+  ): Promise<AgentTaskListResponse> => {
+    const search = new URLSearchParams();
+    if (params.state) search.set("state", params.state);
+    if (params.pageSize) search.set("pageSize", String(params.pageSize));
+    if (params.pageToken) search.set("pageToken", params.pageToken);
+    const query = search.toString();
+    return api
+      .get<AgentTaskListResponse>(
+        `/v1/a2a/${validateAgentId(id)}/tasks${query ? `?${query}` : ""}`,
+        undefined,
+        params.signal,
+      )
+      .then((response) => ({
+        ...response,
+        tasks: (response.tasks ?? []).map(withNormalizedState),
+      }));
+  },
+
+  /**
+   * Cancel a task in the gateway's store. The agent is not told and keeps working. A task
+   * already in a terminal state comes back unchanged with 200, so callers check the state
+   * in the reply rather than the status code.
+   */
+  cancelTask: (id: string, taskId: string): Promise<AgentTask> => {
+    return api
+      .post<AgentTask>(`/v1/a2a/${validateAgentId(id)}/tasks/${encodeURIComponent(taskId)}/cancel`)
+      .then(withNormalizedState);
   },
 
   /** Read one agent as the gateway holds it now. */

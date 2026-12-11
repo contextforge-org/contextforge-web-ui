@@ -39,6 +39,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ConfirmDialog } from "@/components/servers/ConfirmDialog";
 import { AddSkillDialog } from "./AddSkillDialog";
+import { AgentTasksTab } from "./AgentTasksTab";
 import {
   getAgentSkillNames,
   type AgentSkill,
@@ -88,13 +89,14 @@ const CAPABILITY_KEYS = ["streaming", "pushNotifications", "stateTransitionHisto
 const PLUGIN_MANAGE_PERMISSION = "tools.manage_plugins";
 const PLUGIN_READ_PERMISSION = "tools.read";
 const INVOKE_PERMISSION = "a2a.invoke";
+const READ_PERMISSION = "a2a.read";
 const SKELETON_DELAY_MS = 200;
 const FADE_IN_CLASS = "animate-in fade-in duration-200 motion-reduce:animate-none";
 
 // The shared focus ring keeps showing where keyboard focus is. Without its offset there is no
 // white gap between the ring and the pill.
 const SEGMENTED_TRIGGER_CLASS =
-  "flex-1 rounded-sm px-3 py-1.5 font-medium focus-visible:ring-offset-0 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm";
+  "min-w-[7rem] flex-1 rounded-sm px-3 py-1.5 font-medium focus-visible:ring-offset-0 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm";
 
 function DetailRow({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -254,25 +256,35 @@ export function AgentDetailsPanel({
   // The Try it tab calls the agent, so it needs a2a.invoke, and A2A switched on. The route
   // stays mounted when A2A is off, so only the deployment's feature flags say.
   const canInvoke = !permissionsLoading && hasPermission(INVOKE_PERMISSION);
+  // Listing tasks needs a2a.read; cancelling one needs a2a.invoke, like the call that made it.
+  const canReadTasks = !permissionsLoading && hasPermission(READ_PERMISSION);
+  const needsFeatures = canInvoke || canReadTasks;
   // A read that failed or hit its deadline leaves the flags unknown for the rest of the
-  // session, which would keep Try it hidden until a reload, so ask again on each open. The
+  // session, which would keep the tabs hidden until a reload, so ask again on each open. The
   // context ignores the call once the flags are known or while a read is in flight. Before
   // paint, so the retry's pending state lands in the opening frame instead of showing
   // Definition for one frame and then taking it away again.
   useLayoutEffect(() => {
-    if (open && canInvoke) refreshFeatures?.();
-  }, [open, canInvoke, refreshFeatures]);
+    if (open && needsFeatures) refreshFeatures?.();
+  }, [open, needsFeatures, refreshFeatures]);
   const showTryIt = canInvoke && features?.a2a === true;
+  const showTasks = canReadTasks && features?.a2a === true;
+  const showTabs = showTryIt || showTasks;
   // Until both checks settle the tabs are not known, so the panel holds back rather than
   // showing Definition and then swapping to Try it under the reader's focus.
-  const tabsPending = permissionsLoading || (canInvoke && featuresLoading === true);
+  const tabsPending = permissionsLoading || (needsFeatures && featuresLoading === true);
   const showSkeleton = useDelayedFlag(tabsPending, SKELETON_DELAY_MS);
   const [activeTab, setActiveTab] = useState("tryIt");
   // Another agent, or a closed panel, starts back on Try it.
   useEffect(() => {
     setActiveTab("tryIt");
   }, [agentId, open]);
-  const tab = showTryIt ? activeTab : "definition";
+  const tab =
+    (activeTab === "tryIt" && showTryIt) ||
+    (activeTab === "tasks" && showTasks) ||
+    activeTab === "definition"
+      ? activeTab
+      : "definition";
   const skillsHeadingRef = useRef<HTMLHeadingElement>(null);
   const [focusSkills, setFocusSkills] = useState(false);
   const teamId = current?.teamId ?? null;
@@ -599,14 +611,21 @@ export function AgentDetailsPanel({
                     </div>
                   </div>
                 )}
-                {showTryIt && (
-                  <TabsList className="mb-8 inline-flex h-10 w-[248px] items-center gap-0 rounded-md bg-muted p-1">
-                    <TabsTrigger value="tryIt" className={SEGMENTED_TRIGGER_CLASS}>
-                      {intl.formatMessage({ id: "agents.details.tab.tryIt" })}
-                    </TabsTrigger>
+                {showTabs && (
+                  <TabsList className="mb-8 inline-flex h-10 max-w-full items-center gap-0 rounded-md bg-muted p-1">
+                    {showTryIt && (
+                      <TabsTrigger value="tryIt" className={SEGMENTED_TRIGGER_CLASS}>
+                        {intl.formatMessage({ id: "agents.details.tab.tryIt" })}
+                      </TabsTrigger>
+                    )}
                     <TabsTrigger value="definition" className={SEGMENTED_TRIGGER_CLASS}>
                       {intl.formatMessage({ id: "agents.details.tab.definition" })}
                     </TabsTrigger>
+                    {showTasks && (
+                      <TabsTrigger value="tasks" className={SEGMENTED_TRIGGER_CLASS}>
+                        {intl.formatMessage({ id: "agents.details.tab.tasks" })}
+                      </TabsTrigger>
+                    )}
                   </TabsList>
                 )}
 
@@ -791,6 +810,12 @@ export function AgentDetailsPanel({
                 {showTryIt && agentId && open && (
                   <TabsContent value="tryIt" forceMount className="data-[state=inactive]:hidden">
                     <AgentTryItTab agentId={agentId} protocolVersion={current.protocolVersion} />
+                  </TabsContent>
+                )}
+
+                {showTasks && agentId && open && (
+                  <TabsContent value="tasks">
+                    <AgentTasksTab agentId={agentId} canCancel={canInvoke} />
                   </TabsContent>
                 )}
               </Tabs>
