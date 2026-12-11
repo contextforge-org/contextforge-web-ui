@@ -3,7 +3,7 @@ import { useIntl } from "react-intl";
 import { toast } from "sonner";
 
 import { ApiError } from "@/api/client";
-import { resourcesApi, type ResourceTestContent } from "@/api/resources";
+import { resourcesApi, type ResourceTestResult } from "@/api/resources";
 import { parseApiError } from "@/lib/errorUtils";
 
 // Rapid repeated triggers (double-clicking Preview, mashing Enter on the
@@ -11,10 +11,8 @@ import { parseApiError } from "@/lib/errorUtils";
 // click — trailing-edge debounce, so only the last call in a burst runs.
 const RUN_DEBOUNCE_MS = 300;
 
-export interface ResourcePreviewSuccess {
-  content: ResourceTestContent;
+export interface ResourcePreviewSuccess extends ResourceTestResult {
   renderTimeMs: number;
-  status: number;
 }
 
 export interface ResourcePreviewFailure {
@@ -33,46 +31,43 @@ export interface ResourcePreviewState {
 }
 
 /**
- * Owns the render-only Preview lifecycle for a resource — same abort /
- * timing / error shape as {@link usePromptPreview}, adapted to the resource
- * test endpoint (`GET /v1/resources/test/{uri}`) instead of the
- * prompt render endpoint.
- *
- * `uri` is the *concrete* URI — the caller resolves any `{placeholder}`
- * template variables (see `parseUriTemplate.resolveUriTemplate`) before
- * passing it in.
+ * Reads a concrete resource URI and manages cancellation, timing, and errors.
+ * A server ID selects the scoped RPC path. Standalone previews use the test endpoint.
  */
-export function useResourcePreview(uri: string): ResourcePreviewState {
+export function useResourcePreview(
+  uri: string,
+  options: { serverId?: string; enabled?: boolean } = {},
+): ResourcePreviewState {
+  const { serverId, enabled = true } = options;
   const intl = useIntl();
   const [isLoading, setLoading] = useState(false);
   const [result, setResult] = useState<ResourcePreviewSuccess | null>(null);
   const [error, setError] = useState<ResourcePreviewFailure | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const debounceResolveRef = useRef<(() => void) | null>(null);
 
   const clearDebounce = useCallback(() => {
     if (debounceTimerRef.current !== null) {
       clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
     }
+    debounceResolveRef.current?.();
+    debounceResolveRef.current = null;
   }, []);
 
   // Clear stale result/error when the caller switches to a different resource.
   useEffect(() => {
+    abortRef.current?.abort();
+    setLoading(false);
     setResult(null);
     setError(null);
     clearDebounce();
-  }, [uri, clearDebounce]);
-
-  // Abort any in-flight preview / pending debounce when the hook unmounts
-  // (the host component is keyed by resource id, so this also fires on
-  // resource switch).
-  useEffect(() => {
     return () => {
       clearDebounce();
       abortRef.current?.abort();
     };
-  }, [clearDebounce]);
+  }, [uri, serverId, enabled, clearDebounce]);
 
   const reset = useCallback(() => {
     clearDebounce();
@@ -84,6 +79,7 @@ export function useResourcePreview(uri: string): ResourcePreviewState {
   }, [clearDebounce]);
 
   const executeRun = useCallback(async () => {
+    if (!enabled) return;
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -92,10 +88,13 @@ export function useResourcePreview(uri: string): ResourcePreviewState {
     setError(null);
     const startedAt = performance.now();
     try {
-      const { content, status } = await resourcesApi.test(uri, { signal: controller.signal });
+      const response =
+        serverId !== undefined
+          ? await resourcesApi.readThroughServer(serverId, uri, { signal: controller.signal })
+          : await resourcesApi.test(uri, { signal: controller.signal });
       if (controller.signal.aborted) return;
       const renderTimeMs = Math.round(performance.now() - startedAt);
-      setResult({ content, renderTimeMs, status });
+      setResult({ ...response, renderTimeMs });
     } catch (err) {
       if (controller.signal.aborted) return;
       const renderTimeMs = Math.round(performance.now() - startedAt);
@@ -109,14 +108,16 @@ export function useResourcePreview(uri: string): ResourcePreviewState {
         setLoading(false);
       }
     }
-  }, [uri, intl]);
+  }, [uri, serverId, enabled, intl]);
 
   const run = useMemo(() => {
     return () =>
       new Promise<void>((resolve) => {
         clearDebounce();
+        debounceResolveRef.current = resolve;
         debounceTimerRef.current = setTimeout(() => {
           debounceTimerRef.current = null;
+          debounceResolveRef.current = null;
           resolve(executeRun());
         }, RUN_DEBOUNCE_MS);
       });

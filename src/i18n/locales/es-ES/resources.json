@@ -120,5 +120,21 @@
   "resources.toast.activateSuccess": "Recurso \"{name}\" activado correctamente",
   "resources.toast.deactivateSuccess": "Recurso \"{name}\" desactivado correctamente",
   "resources.toast.activateError": "Error al activar el recurso",
-  "resources.toast.deactivateError": "Error al desactivar el recurso"
+  "resources.toast.deactivateError": "Error al desactivar el recurso",
+  "resources.details.read.title": "Probar recurso",
+  "resources.details.read.back": "Volver a componentes",
+  "resources.details.read.source": "Origen: {source}",
+  "resources.details.read.localSource": "Local",
+  "resources.details.read.run": "Leer recurso",
+  "resources.details.read.running": "Leyendo…",
+  "resources.details.read.unavailable.checking": "Comprobando permisos y disponibilidad del origen…",
+  "resources.details.read.unavailable.permissions": "No se pueden verificar tus permisos.",
+  "resources.details.read.unavailable.permission": "La lectura requiere resources.read.",
+  "resources.details.read.unavailable.serverPermission": "La lectura a través de un servidor requiere servers.use.",
+  "resources.details.read.unavailable.serverDisabled": "Este servidor virtual está deshabilitado.",
+  "resources.details.read.unavailable.disabled": "Este recurso está deshabilitado.",
+  "resources.details.read.unavailable.metadata": "Los detalles del recurso o del origen no están disponibles.",
+  "resources.details.read.unavailable.sourcesLoad": "No se pudieron cargar los orígenes.",
+  "resources.details.read.unavailable.sourceDisabled": "El origen está deshabilitado.",
+  "resources.details.read.unavailable.unreachable": "No se puede acceder al origen."
 }

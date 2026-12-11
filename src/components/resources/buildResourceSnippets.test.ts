@@ -73,3 +73,24 @@ describe("RESOURCE_SNIPPETS", () => {
     ]);
   });
 });
+
+describe("server-scoped resource snippets", () => {
+  it("includes the server ID in every snippet and uses RPC for curl", () => {
+    for (const spec of RESOURCE_SNIPPETS) {
+      const snippet = spec.build({ uri, serverId: "virtual-server-1" });
+      expect(snippet).toContain("server_id");
+      expect(snippet).toContain("virtual-server-1");
+      expect(snippet).toContain("resources/read");
+      expect(snippet).not.toContain("/resources/test/");
+    }
+    expect(JSON.parse(buildResourceJsonRpc({ uri, serverId: "virtual-server-1" })).params).toEqual({
+      uri,
+      server_id: "virtual-server-1",
+    });
+    expect(buildResourceCurl({ uri, serverId: "virtual-server-1" })).toContain("-X POST");
+  });
+
+  it("shell-quotes the scoped RPC body", () => {
+    expect(buildResourceCurl({ uri: "res://a'b", serverId: "vs-1" })).toContain("a'\\''b");
+  });
+});

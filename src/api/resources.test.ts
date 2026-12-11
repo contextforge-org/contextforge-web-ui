@@ -63,6 +63,94 @@ describe("resourcesApi", () => {
       headers: { "Content-Type": "application/json" },
     });
 
+  describe("readThroughServer", () => {
+    it("uses distinct request IDs for reads started in the same millisecond", async () => {
+      const now = vi.spyOn(Date, "now").mockReturnValue(1234567890);
+      try {
+        const response = { result: { contents: [{ uri: "res://a", text: "hello" }] } };
+        mockFetch.mockResolvedValueOnce(okJson(response)).mockResolvedValueOnce(okJson(response));
+
+        await Promise.all([
+          resourcesApi.readThroughServer("server-1", "res://a"),
+          resourcesApi.readThroughServer("server-2", "res://a"),
+        ]);
+
+        const ids = mockFetch.mock.calls.map(([, options]) => JSON.parse(options.body).id);
+        expect(new Set(ids).size).toBe(2);
+      } finally {
+        now.mockRestore();
+      }
+    });
+
+    it("posts the server-scoped RPC envelope and preserves every content entry", async () => {
+      const contents = [
+        { uri: "res://a", text: "hello", mimeType: "text/plain" },
+        { uri: "res://b", blob: "Zm9v", mimeType: "image/png" },
+      ];
+      mockFetch.mockResolvedValueOnce(okJson({ jsonrpc: "2.0", id: 1, result: { contents } }));
+      const controller = new AbortController();
+      const result = await resourcesApi.readThroughServer("server-1", "res://a", {
+        signal: controller.signal,
+      });
+      expect(result).toEqual({ content: contents[0], contents, status: 200 });
+      expect(mockFetch).toHaveBeenCalledOnce();
+      const [url, options] = mockFetch.mock.calls[0];
+      expect(url).toContain("/api/rpc");
+      expect(options.method).toBe("POST");
+      expect(options.signal).toBe(controller.signal);
+      expect(JSON.parse(options.body)).toEqual({
+        jsonrpc: "2.0",
+        id: expect.any(String),
+        method: "resources/read",
+        params: { uri: "res://a", server_id: "server-1" },
+      });
+    });
+
+    it("rejects an ambiguous URI from an HTTP 200 response without an unscoped retry", async () => {
+      mockFetch.mockResolvedValueOnce(
+        okJson({ error: { code: -32000, message: "Multiple resources matched URI" } }),
+      );
+      await expect(resourcesApi.readThroughServer("server-1", "res://a")).rejects.toThrow(
+        "Multiple resources matched URI",
+      );
+      expect(mockFetch).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      {},
+      { result: {} },
+      { result: { contents: [] } },
+      { result: { contents: [null] } },
+      { result: { contents: [{}] } },
+      { result: { contents: [{ text: "hello", mimeType: 123 }] } },
+      { result: { contents: [{ text: "hello", mime_type: {} }] } },
+      { result: { contents: [{ blob: "Zm9v", size: "large" }] } },
+      { result: { contents: [{ text: "hello", size: -1 }] } },
+    ])("rejects malformed responses: %j", async (body) => {
+      mockFetch.mockResolvedValueOnce(okJson(body));
+      await expect(resourcesApi.readThroughServer("server-1", "res://a")).rejects.toThrow(
+        "Malformed resource read response",
+      );
+      expect(mockFetch).toHaveBeenCalledOnce();
+    });
+
+    it("rejects empty scope and URI before sending any request", () => {
+      expect(() => resourcesApi.readThroughServer(" ", "res://a")).toThrow("server ID is required");
+      expect(() => resourcesApi.readThroughServer("server-1", " ")).toThrow("Invalid resource URI");
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    it("propagates permission failures without an unscoped retry", async () => {
+      mockFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: "Forbidden" }), { status: 403 }),
+      );
+      await expect(resourcesApi.readThroughServer("server-1", "res://a")).rejects.toThrow(
+        "HTTP 403",
+      );
+      expect(mockFetch).toHaveBeenCalledOnce();
+    });
+  });
+
   describe("create", () => {
     it("POSTs the resource to /resources", async () => {
       mockFetch.mockResolvedValueOnce(okJson({ id: "new-resource" }));

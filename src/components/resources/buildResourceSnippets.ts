@@ -8,6 +8,7 @@ export type ResourceSnippetLanguage = "curl" | "jsonRpc" | "python" | "typescrip
 export interface ResourceSnippetInput {
   /** Concrete resource URI — placeholders already substituted by the caller. */
   uri: string;
+  serverId?: string;
 }
 
 export interface ResourceSnippetSpec {
@@ -28,31 +29,33 @@ function bashSingleQuoteLiteral(value: string): string {
   return `'${value.replace(/'/g, "'\\''")}'`;
 }
 
-/**
- * The only tab that hits the actual preview wire call
- * (`GET /v1/resources/test/{uri}`) — the REST analog of the Prompts
- * `POST /prompts/{name}` snippet. Resources have no equivalent named REST
- * endpoint for reads, so the other three tabs show the MCP `resources/read`
- * shape instead (see {@link buildResourceJsonRpc}).
- */
-export function buildResourceCurl({ uri }: ResourceSnippetInput): string {
+/** Builds a scoped RPC read, or the standalone resource preview request. */
+export function buildResourceCurl({ uri, serverId }: ResourceSnippetInput): string {
+  if (serverId !== undefined) {
+    return [
+      `curl -X POST "$${URL_ENV}/rpc"`,
+      `  -H "Authorization: Bearer $${TOKEN_ENV}"`,
+      '  -H "Content-Type: application/json"',
+      `  --data ${bashSingleQuoteLiteral(buildResourceJsonRpc({ uri, serverId }))}`,
+    ].join(" \\\n");
+  }
   return [
     `curl -H "Authorization: Bearer $${TOKEN_ENV}" \\`,
     `  "$${URL_ENV}/v1/resources/test/"${bashSingleQuoteLiteral(uri)}`,
   ].join("\n");
 }
 
-export function buildResourceJsonRpc({ uri }: ResourceSnippetInput): string {
+export function buildResourceJsonRpc({ uri, serverId }: ResourceSnippetInput): string {
   const envelope = {
     jsonrpc: "2.0",
     id: 1,
     method: "resources/read",
-    params: { uri },
+    params: { uri, ...(serverId !== undefined ? { server_id: serverId } : {}) },
   };
   return JSON.stringify(envelope, null, 2);
 }
 
-export function buildResourcePython({ uri }: ResourceSnippetInput): string {
+export function buildResourcePython({ uri, serverId }: ResourceSnippetInput): string {
   return [
     "import os",
     "import requests",
@@ -64,7 +67,7 @@ export function buildResourcePython({ uri }: ResourceSnippetInput): string {
     '        "jsonrpc": "2.0",',
     '        "id": 1,',
     '        "method": "resources/read",',
-    `        "params": {"uri": ${JSON.stringify(uri)}},`,
+    `        "params": {"uri": ${JSON.stringify(uri)}${serverId !== undefined ? `, "server_id": ${JSON.stringify(serverId)}` : ""}},`,
     "    },",
     ")",
     "response.raise_for_status()",
@@ -72,7 +75,7 @@ export function buildResourcePython({ uri }: ResourceSnippetInput): string {
   ].join("\n");
 }
 
-export function buildResourceTypescript({ uri }: ResourceSnippetInput): string {
+export function buildResourceTypescript({ uri, serverId }: ResourceSnippetInput): string {
   return [
     `const response = await fetch(\`\${process.env.${URL_ENV}}/rpc\`, {`,
     `  method: "POST",`,
@@ -84,7 +87,7 @@ export function buildResourceTypescript({ uri }: ResourceSnippetInput): string {
     `    jsonrpc: "2.0",`,
     `    id: 1,`,
     `    method: "resources/read",`,
-    `    params: { uri: ${JSON.stringify(uri)} },`,
+    `    params: { uri: ${JSON.stringify(uri)}${serverId !== undefined ? `, server_id: ${JSON.stringify(serverId)}` : ""} },`,
     `  }),`,
     `});`,
     `if (!response.ok) throw new Error(\`Resource read failed: \${response.status}\`);`,

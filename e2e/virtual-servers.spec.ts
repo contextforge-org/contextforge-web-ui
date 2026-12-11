@@ -1365,6 +1365,121 @@ test.describe("Virtual Servers page", () => {
     );
   });
 
+  test.describe("virtual server resource testing", () => {
+    async function openResourceTest(page: Page) {
+      await routeVirtualServerTryIt(page, []);
+      await page.route(
+        `**/v1/virtual-servers/${MOCK_VIRTUAL_SERVER.id}/resources?*`,
+        async (route) => {
+          await route.fulfill({
+            json: {
+              resources: [
+                {
+                  id: "resource-readme",
+                  name: "Project README",
+                  title: "Project README",
+                  uri: "github://project/readme",
+                  gatewayId: MOCK_MCP_SERVER.id,
+                  enabled: true,
+                },
+              ],
+            },
+          });
+        },
+      );
+      await page.goto(APP.GATEWAYS);
+      await page.getByRole("button", { name: "Actions for testVS" }).click();
+      await page.getByRole("menuitem", { name: "View details" }).click();
+      const panel = page.getByRole("region", { name: "testVS details" });
+      await panel.getByRole("tab", { name: "Components" }).click();
+      await panel.getByRole("tab", { name: "Resources" }).click();
+      await panel.getByRole("button", { name: "Actions for Project README" }).click();
+      await page.getByRole("menuitem", { name: "Test", exact: true }).click();
+      await expect(panel.getByRole("heading", { name: "Test resource" })).toBeFocused();
+      return panel;
+    }
+
+    test("reads an attached resource through its server and returns to the filtered list", async ({
+      page,
+    }) => {
+      const requests: JsonRpcRequest[] = [];
+      const unscopedRequests: string[] = [];
+      page.on("request", (request) => {
+        if (request.url().includes("/resources/test/")) unscopedRequests.push(request.url());
+      });
+      await page.route("**/api/rpc", async (route) => {
+        const body = route.request().postDataJSON() as JsonRpcRequest;
+        requests.push(body);
+        await route.fulfill({
+          json: {
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              contents: [
+                {
+                  uri: "github://project/readme",
+                  mimeType: "text/plain",
+                  text: "README from the selected virtual server",
+                },
+              ],
+            },
+          },
+        });
+      });
+      const panel = await openResourceTest(page);
+      await expect(panel.getByRole("switch")).toHaveCount(0);
+      await expect(panel.locator("pre").first()).toContainText(
+        '"server_id": "' + MOCK_VIRTUAL_SERVER.id + '"',
+      );
+      await panel.getByRole("button", { name: "Read resource", exact: true }).click();
+      await expect(
+        panel.getByText("README from the selected virtual server", { exact: true }),
+      ).toBeVisible();
+      await expect(panel.getByText("Source: github-mcp", { exact: true })).toHaveCount(2);
+      expect(requests).toEqual([
+        {
+          jsonrpc: "2.0",
+          id: expect.any(String),
+          method: "resources/read",
+          params: { uri: "github://project/readme", server_id: MOCK_VIRTUAL_SERVER.id },
+        },
+      ]);
+      expect(unscopedRequests).toEqual([]);
+      await panel.getByRole("button", { name: "Back to components" }).click();
+      await expect(panel.getByRole("tab", { name: "Resources" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      await expect(panel.getByRole("button", { name: "Actions for Project README" })).toBeFocused();
+    });
+
+    test("shows an RPC ambiguity error without an unscoped fallback", async ({ page }) => {
+      const requests: string[] = [];
+      page.on("request", (request) => {
+        if (request.url().includes("/resources/test/")) requests.push(request.url());
+      });
+      let readCount = 0;
+      await page.route("**/api/rpc", async (route) => {
+        readCount++;
+        const body = route.request().postDataJSON() as JsonRpcRequest;
+        await route.fulfill({
+          json: {
+            jsonrpc: "2.0",
+            id: body.id,
+            error: { code: -32000, message: "Multiple resources matched URI for this server." },
+          },
+        });
+      });
+      const panel = await openResourceTest(page);
+      await panel.getByRole("button", { name: "Read resource", exact: true }).click();
+      await expect(
+        panel.getByText("Multiple resources matched URI for this server.", { exact: true }),
+      ).toBeVisible();
+      expect(readCount).toBe(1);
+      expect(requests).toEqual([]);
+    });
+  });
+
   test.describe("virtual server tool testing", () => {
     test("previews then live invokes an attached tool through the virtual server", async ({
       page,

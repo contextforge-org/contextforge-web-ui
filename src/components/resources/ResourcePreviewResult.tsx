@@ -11,6 +11,7 @@ import type { ResourceTestContent } from "@/api/resources";
 import type { ResourcePreviewState } from "./useResourcePreview";
 
 export interface ResourcePreviewResultProps {
+  sourceName?: string;
   preview: Pick<ResourcePreviewState, "result" | "error" | "hasRun">;
 }
 
@@ -21,7 +22,11 @@ const SIZE_GUARD_BYTES = 256 * 1024;
 type RenderKind = "code" | "image" | "pdf" | "binary";
 
 function normalizeMimeType(content: ResourceTestContent, fallbackMimeType?: string | null): string {
-  const raw = content.mimeType ?? content.mime_type ?? fallbackMimeType ?? "";
+  const raw =
+    content.mimeType ??
+    content.mime_type ??
+    fallbackMimeType ??
+    (typeof content.text === "string" ? "text/plain" : "");
   return raw.split(";")[0].trim().toLowerCase();
 }
 
@@ -65,10 +70,9 @@ function computeSize(content: ResourceTestContent): number {
  * Preview run; mirrors `PromptPreviewResult` with a MIME switch in
  * place of the `messages[]` render.
  */
-export function ResourcePreviewResult({ preview }: ResourcePreviewResultProps) {
+export function ResourcePreviewResult({ preview, sourceName }: ResourcePreviewResultProps) {
   const intl = useIntl();
   const { result, error, hasRun } = preview;
-  const [expanded, setExpanded] = useState(false);
 
   if (!hasRun) return null;
 
@@ -110,13 +114,16 @@ export function ResourcePreviewResult({ preview }: ResourcePreviewResultProps) {
         </span>
       </div>
 
-      {result && (
-        <ResourceContentPreview
-          content={result.content}
-          expanded={expanded}
-          onExpand={() => setExpanded(true)}
-        />
+      {result && sourceName && (
+        <p className="text-sm text-muted-foreground">
+          {intl.formatMessage({ id: "resources.details.read.source" }, { source: sourceName })}
+        </p>
       )}
+
+      {result &&
+        (result.contents ?? [result.content]).map((content, index) => (
+          <ResourceContentPreview key={index} content={content} />
+        ))}
 
       {error && (
         <pre className="overflow-auto rounded-md border border-destructive/40 bg-destructive/5 p-4 font-mono text-[12px] leading-relaxed text-destructive">
@@ -127,16 +134,11 @@ export function ResourcePreviewResult({ preview }: ResourcePreviewResultProps) {
   );
 }
 
-function ResourceContentPreview({
-  content,
-  expanded,
-  onExpand,
-}: {
-  content: ResourceTestContent;
-  expanded: boolean;
-  onExpand: () => void;
-}) {
+function ResourceContentPreview({ content }: { content: ResourceTestContent }) {
   const intl = useIntl();
+  // Expansion applies only to this payload, never to a later read at the same index.
+  const [expandedContent, setExpandedContent] = useState<ResourceTestContent | null>(null);
+  const expanded = expandedContent === content;
   const mimeType = normalizeMimeType(content);
   const kind = classify(mimeType);
   const size = computeSize(content);
@@ -152,7 +154,12 @@ function ResourceContentPreview({
             { mimeType: mimeType || "?", size: sizeLabel },
           )}
         </span>
-        <Button type="button" variant="outline" size="sm" onClick={onExpand}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setExpandedContent(content)}
+        >
           {intl.formatMessage({ id: "resources.details.preview.viewAll" })}
         </Button>
       </div>
