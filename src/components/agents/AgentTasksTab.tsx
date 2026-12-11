@@ -5,8 +5,9 @@
  * The row follows the Recent Activity row. Its label and detail line are composed here from
  * the state, the message and the time the response carries; the tone comes from the severity
  * in the response. A filter other than All asks the gateway for those states, so it finds tasks
- * on pages not loaded yet. The counts on the other tabs, and the search, cover the pages loaded so far; a "+" and the
- * empty text point to Load more.
+ * on pages not loaded yet. The tabs carry no counts: the gateway cannot
+ * say how many tasks match, and a count of the pages read so far would mislead (IBM/mcp-context-forge#7905).
+ * The search covers the pages loaded so far; the empty text points to Load more.
  */
 
 import { useMemo, useRef, useState } from "react";
@@ -75,7 +76,7 @@ export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
   const openerRef = useRef<HTMLElement | null>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
 
-  // Every task read so far: the All view, and the source of the counts on the other tabs.
+  // Every task read so far: the All view, and what tells an agent with no tasks from one still loading.
   const everything = useAgentTasks(agentId, pageSize);
   // The selected filter's own read, which the gateway narrows by state.
   const narrowed = useAgentTasks(
@@ -96,20 +97,6 @@ export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
   const taskIdFor = (task: AgentTask) =>
     intl.formatMessage({ id: "agents.details.tasks.taskId" }, { id: task.id });
 
-  const counts = useMemo(() => {
-    const loaded = everything.tasks;
-    return {
-      all: loaded.length,
-      waiting: loaded.filter((task) => isInputRequiredTask(task)).length,
-      error: loaded.filter((task) => isErrorTask(task)).length,
-      warning: loaded.filter((task) => isWarningTask(task)).length,
-      // The active tab counts what the gateway returned for it.
-      ...(filter === "all"
-        ? {}
-        : { [filter]: narrowed.tasks.filter((task) => MATCHES[filter](task)).length }),
-    };
-  }, [everything.tasks, narrowed.tasks, filter]);
-
   const visible = useMemo(() => {
     const needle = search.trim().toLowerCase();
     return tasks.filter((task) => {
@@ -122,10 +109,6 @@ export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
       );
     });
   }, [tasks, filter, search, intl]);
-
-  // A count covers the pages read so far; while more remain, it can still grow.
-  const countIsPartial = (id: TaskFilter) =>
-    (id === filter ? narrowed : everything).hasMore && id !== "all";
 
   const announcedCount = useDebouncedValue(visible.length, 300);
 
@@ -281,12 +264,6 @@ export function AgentTasksTab({ agentId, canCancel }: AgentTasksTabProps) {
           {TASK_FILTERS.map((id) => (
             <TabsTrigger key={id} value={id} className={FILTER_TRIGGER_CLASS}>
               {intl.formatMessage({ id: `agents.details.tasks.filter.${id}` })}
-              {id !== "all" && (
-                <span>
-                  {counts[id]}
-                  {countIsPartial(id) ? "+" : ""}
-                </span>
-              )}
             </TabsTrigger>
           ))}
         </TabsList>

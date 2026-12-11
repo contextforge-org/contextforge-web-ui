@@ -86,12 +86,11 @@ describe("AgentTasksTab", () => {
     renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
 
     expect(await screen.findByText("Input required", { selector: "p" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /Require input/ })).toHaveTextContent("1");
     // The completed task is finished, so it has no Dismiss.
     expect(screen.getAllByRole("button", { name: /^Dismiss/ })).toHaveLength(1);
   });
 
-  it("marks a count with + and says so when no loaded task matches while more pages remain", async () => {
+  it("shows no count on a tab, and says so when no loaded task matches while more pages remain", async () => {
     server.use(
       http.get(TASKS_URL, () =>
         HttpResponse.json({ tasks: [task("t1", "working")], nextPageToken: "next" }),
@@ -99,7 +98,8 @@ describe("AgentTasksTab", () => {
     );
     renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel />);
     await screen.findByText("Task running", { selector: "p" });
-    expect(screen.getByRole("tab", { name: /Errors/ })).toHaveTextContent("0+");
+    // A count of the pages read so far would mislead, so the tab shows none.
+    expect(screen.getByRole("tab", { name: "Errors" })).toBeInTheDocument();
 
     await userEvent.type(screen.getByRole("searchbox"), "zzz");
     expect(await screen.findByText(/Load more to look further/)).toBeInTheDocument();
