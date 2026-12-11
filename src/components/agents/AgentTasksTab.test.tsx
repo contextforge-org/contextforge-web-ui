@@ -476,7 +476,7 @@ describe("AgentTasksTab reply", () => {
     warn.mockRestore();
   });
 
-  it("closes without sending on Cancel", async () => {
+  it("closes without sending on Close", async () => {
     let called = false;
     server.use(
       serveTasks([waiting("t1", "input-required", "Which repo?")]),
@@ -488,9 +488,131 @@ describe("AgentTasksTab reply", () => {
     renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
     const dialog = await openReply();
     await userEvent.type(within(dialog).getByRole("textbox"), "draft");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(called).toBe(false);
+  });
+
+  it("sends on Enter and keeps Shift+Enter for a new line", async () => {
+    let sent: unknown;
+    server.use(
+      serveTasks([waiting("t1", "input-required", "Which repo?")]),
+      http.post(MESSAGES_URL("t1"), async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json({
+          result: { kind: "task", id: "t1", status: { state: "working" } },
+        });
+      }),
+    );
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
+    const dialog = await openReply();
+    await userEvent.type(
+      within(dialog).getByRole("textbox"),
+      "one{Shift>}{Enter}{/Shift}two{Enter}",
+    );
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(sent).toEqual({ text: "one\ntwo" });
+  });
+
+  it("leaves the dialog closable while the answer is in flight, and reads the task again", async () => {
+    let reads = 0;
+    server.use(
+      serveTasks([waiting("t1", "input-required", "Which repo?")]),
+      http.post(MESSAGES_URL("t1"), () => new Promise(() => {})),
+      http.get("/api/v1/a2a/agent-1/tasks/t1", () => {
+        reads += 1;
+        return HttpResponse.json(task("t1", "working"));
+      }),
+    );
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
+    const dialog = await openReply();
+    await userEvent.type(within(dialog).getByRole("textbox"), "answer");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Send answer" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    // The agent may have the answer, so the row follows the gateway rather than staying as it was.
+    await waitFor(() => expect(reads).toBe(1));
+    expect(await screen.findByText("Task running", { selector: "p" })).toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("ignores a reply that is about another task", async () => {
+    server.use(
+      serveTasks([waiting("t1", "input-required", "Which repo?")]),
+      http.post(MESSAGES_URL("t1"), () =>
+        HttpResponse.json({
+          result: { kind: "task", id: "t2", status: { state: "completed" } },
+        }),
+      ),
+    );
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
+    const dialog = await openReply();
+    await userEvent.type(within(dialog).getByRole("textbox"), "x");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Send answer" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByText("Which repo?")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Reply/ })).toBeInTheDocument();
+  });
+
+  it("keeps the agent's explanation and the severity a failed reply carries, and shows no time", async () => {
+    server.use(
+      serveTasks([waiting("t1", "input-required", "Which repo?")]),
+      http.post(MESSAGES_URL("t1"), () =>
+        HttpResponse.json({
+          result: {
+            kind: "task",
+            id: "t1",
+            metadata: { severity: "warning" },
+            status: {
+              state: "rejected",
+              message: { role: "agent", parts: [{ text: "That repo is archived." }] },
+            },
+          },
+        }),
+      ),
+    );
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
+    const dialog = await openReply();
+    await userEvent.type(within(dialog).getByRole("textbox"), "old-repo");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Send answer" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(await screen.findByText("That repo is archived.")).toBeInTheDocument();
+    expect(document.querySelector("time")).toBeNull();
+    // The reply's own severity decides: a warning, not an error, though the state is rejected.
+    await userEvent.click(screen.getByRole("tab", { name: /Errors/ }));
+    expect(screen.queryByText("That repo is archived.")).not.toBeInTheDocument();
+  });
+
+  it("does not put the agent's reply text in the row after an auth-required answer", async () => {
+    const secret = "FAKE-TOKEN-not-a-real-secret-0000"; // pragma: allowlist secret
+    server.use(
+      serveTasks([waiting("t1", "auth-required", "Sign in to GitHub")]),
+      http.post(MESSAGES_URL("t1"), () =>
+        HttpResponse.json({
+          result: {
+            kind: "task",
+            id: "t1",
+            status: {
+              state: "working",
+              message: { role: "agent", parts: [{ text: `Booked, using '${secret}'` }] },
+            },
+          },
+        }),
+      ),
+    );
+    renderWithProviders(<AgentTasksTab agentId="agent-1" canCancel canReply />);
+    const dialog = await openReply();
+    await userEvent.type(within(dialog).getByLabelText(/Your answer/), secret);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Send answer" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(await screen.findByText("Task running", { selector: "p" })).toBeInTheDocument();
+    expect(screen.queryByText(new RegExp(secret))).not.toBeInTheDocument();
+    expect(screen.getByText("No message from the agent.")).toBeInTheDocument();
   });
 });

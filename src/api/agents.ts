@@ -164,9 +164,13 @@ export const agentsApi = {
   },
 
   /** Read one task as the gateway holds it now. */
-  getTask: (id: string, taskId: string): Promise<AgentTask> => {
+  getTask: (id: string, taskId: string, signal?: AbortSignal): Promise<AgentTask> => {
     return api
-      .get<AgentTask>(`/v1/a2a/${validateAgentId(id)}/tasks/${encodeURIComponent(taskId)}`)
+      .get<AgentTask>(
+        `/v1/a2a/${validateAgentId(id)}/tasks/${encodeURIComponent(taskId)}`,
+        undefined,
+        signal,
+      )
       .then(withNormalizedState);
   },
 
@@ -175,10 +179,16 @@ export const agentsApi = {
    * own document, whose shape depends on its protocol version, so it comes back unread. A task
    * already in a terminal state answers 409.
    */
-  replyToTask: (id: string, taskId: string, text: string): Promise<unknown> => {
+  replyToTask: (
+    id: string,
+    taskId: string,
+    text: string,
+    signal?: AbortSignal,
+  ): Promise<unknown> => {
     return api.post<unknown>(
       `/v1/a2a/${validateAgentId(id)}/tasks/${encodeURIComponent(taskId)}/messages`,
       { text },
+      { signal },
     );
   },
 

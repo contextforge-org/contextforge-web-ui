@@ -118,24 +118,48 @@ export function agentTaskTime(task: AgentTask): string | undefined {
   return task.status.timestamp;
 }
 
+const SEVERITIES: readonly AgentTaskSeverity[] = ["success", "info", "warning", "error"];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The severity the reply's own task document carries, wherever the protocol version puts it. */
+function replySeverity(reply: unknown): AgentTaskSeverity | undefined {
+  const documents = [reply, isRecord(reply) ? reply.result : undefined];
+  for (const document of [...documents, ...documents.map((d) => (isRecord(d) ? d.task : null))]) {
+    if (!isRecord(document) || !isRecord(document.metadata)) continue;
+    const severity = document.metadata.severity;
+    if (SEVERITIES.includes(severity as AgentTaskSeverity)) return severity as AgentTaskSeverity;
+  }
+  return undefined;
+}
+
 /**
  * The task as the agent's reply to a follow-up message leaves it. The reply is the agent's own
- * document, so a reply that names no task state leaves the task as it was.
+ * document, so a reply that names no task state leaves the task as it was, and so does one for
+ * another task: the continuation leaves the task being answered unchanged then.
+ *
+ * The row takes the state, the message and the severity the reply gives, and no time: the
+ * response carries none for the change. On an auth-required task the message is left empty,
+ * because an agent can repeat the credential it was given.
  */
 export function taskAfterReply(task: AgentTask, reply: unknown): AgentTask {
   const outcome = interpretTestResult(reply);
   if (outcome.kind === "empty" || !outcome.task?.state) return task;
+  if (outcome.task.id && outcome.task.id !== task.id) return task;
   const state = outcome.task.state === "cancelled" ? "canceled" : outcome.task.state;
   if (!AGENT_TASK_STATES.includes(state as AgentTaskState)) return task;
-  const text = "text" in outcome ? outcome.text : null;
+  const reported = outcome.kind === "failure" ? outcome.message : outcome.text;
+  const text = isAuthRequiredTask(task) ? null : reported;
+  const severity = replySeverity(reply);
   return {
     ...task,
     status: {
       state: state as AgentTaskState,
       message: text ? { role: "agent", parts: [{ text }] } : undefined,
-      timestamp: new Date().toISOString(),
     },
-    // The severity of the earlier state no longer applies.
-    metadata: undefined,
+    // The severity of the earlier state no longer applies; the reply's own does.
+    metadata: severity ? { severity } : undefined,
   };
 }
