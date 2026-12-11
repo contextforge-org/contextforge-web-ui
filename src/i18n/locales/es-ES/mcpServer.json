@@ -406,6 +406,8 @@
   "mcpServer.testConnection.virtualServer.failureCopy.default": "Verifica las credenciales enviadas y que el servidor virtual esté habilitado.",
   "mcpServer.oauth.failureTitle": "Error de autorización OAuth para {name}",
   "mcpServer.oauth.tryAgain": "Intentar de nuevo",
+  "mcpServer.oauth.timeout": "La autorización agotó el tiempo de espera. Si aún estás iniciando sesión, termina en la ventana de autorización y actualiza esta página. De lo contrario, inténtalo de nuevo.",
+  "mcpServer.oauth.setupTimeout": "La autorización agotó el tiempo de espera. Si aún estás iniciando sesión, termina en la ventana de autorización y vuelve a guardar este formulario para completar la configuración del servidor. De lo contrario, vuelve a guardar para reintentarlo.",
   "mcpServer.oauth.dismiss": "Descartar",
   "mcpServer.components.refresh": "Actualizar componentes",
   "mcpServer.components.refreshing": "Actualizando componentes…",

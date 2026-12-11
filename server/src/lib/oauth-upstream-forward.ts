@@ -34,7 +34,9 @@
 
 import type { FastifyReply, FastifyRequest } from "fastify";
 
+import { config } from "../config.js";
 import { stripOAuthInboundHeaders } from "./inbound-headers.js";
+import { consumeOAuthPopupAttempt } from "./oauth-binding.js";
 
 const OAUTH_POPUP_ERROR_MESSAGES: Record<number, { error: string; errorDescription: string }> = {
   401: {
@@ -91,25 +93,41 @@ export async function htmlizeOAuthPopupErrors(
 //    src/api/servers.ts.
 const CLOSE_SEVERED_POPUP_SCRIPT =
   "<script>if(!window.opener){setTimeout(function(){window.close()},1500)}</script>";
-const BROADCAST_SEVERED_POPUP_ERROR_SCRIPT = `<script>if(!window.opener){try{
+function broadcastSeveredPopupErrorScript(attemptId: string): string {
+  // Only a UUID minted by the BFF is ever embedded in executable HTML.
+  if (!/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(attemptId))
+    return CLOSE_SEVERED_POPUP_SCRIPT;
+  return `<script>if(!window.opener){try{
   var p=new URLSearchParams(location.search);
   var c=new BroadcastChannel("contextforge_oauth_callback");
-  c.postMessage({type:"oauth_callback",status:"error",
+  c.postMessage({type:"oauth_callback",status:"error",attemptId:${JSON.stringify(attemptId)},
     error:(p.get("error")||"authorization_failed").slice(0,200),
     errorDescription:(p.get("error_description")||"Authorization failed. Please try again.").slice(0,500)});
   c.close();
 }catch(e){}setTimeout(function(){window.close()},1500)}</script>`;
+}
 
 export async function closeSeveredOAuthPopup(
-  _request: FastifyRequest,
+  request: FastifyRequest,
   reply: FastifyReply,
   payload: unknown,
 ): Promise<unknown> {
   const isHtml = String(reply.getHeader("content-type") ?? "").includes("text/html");
   if (!isHtml || typeof payload !== "string") return payload;
+  const state = new URL(request.url, config.contextforgeUrl).searchParams.get("state");
+  let attemptId: string | null = null;
+  if (state) {
+    try {
+      attemptId = await consumeOAuthPopupAttempt(request.server.redis, state);
+    } catch {
+      // Keep forwarding the callback even if correlation storage is unavailable.
+      request.log.warn("Could not correlate OAuth callback; using token-status fallback");
+    }
+  }
   let script: string;
   if (reply.statusCode === 200) script = CLOSE_SEVERED_POPUP_SCRIPT;
-  else if (reply.statusCode >= 400) script = BROADCAST_SEVERED_POPUP_ERROR_SCRIPT;
+  else if (reply.statusCode >= 400)
+    script = attemptId ? broadcastSeveredPopupErrorScript(attemptId) : CLOSE_SEVERED_POPUP_SCRIPT;
   else return payload;
   return payload.includes("</body>")
     ? payload.replace("</body>", `${script}</body>`)

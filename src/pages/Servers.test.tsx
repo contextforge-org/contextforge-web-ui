@@ -50,7 +50,12 @@ vi.mock("@/auth/useAuth", () => ({
 }));
 
 import { api, ApiError } from "@/api/client";
-import { OAuthAuthorizationError, OAuthCancelledError, serversApi } from "@/api/servers";
+import {
+  OAuthAuthorizationError,
+  OAuthCancelledError,
+  OAuthTimeoutError,
+  serversApi,
+} from "@/api/servers";
 
 const mockToastSuccess = vi.mocked(toast.success);
 const mockToastError = vi.mocked(toast.error);
@@ -1767,7 +1772,7 @@ describe("Servers", () => {
       );
       expect(screen.queryByRole("region", { name: /Test Server 0/i })).not.toBeInTheDocument();
       expect(screen.queryByText("OAuth authorization successful.")).not.toBeInTheDocument();
-      expect(discover).toHaveBeenCalledWith("server-0");
+      expect(discover).toHaveBeenCalledWith("server-0", expect.any(AbortSignal));
       expect(
         vi.mocked(api.get).mock.calls.filter(([path]) => path.startsWith("/v1/mcp-servers?"))
           .length,
@@ -1863,6 +1868,187 @@ describe("Servers", () => {
         ).toHaveFocus(),
       );
     });
+
+    it("cancels superseded discovery and protects the replacement's refresh slot", async () => {
+      const user = userEvent.setup();
+      const { authorize, discover } = setupOAuth();
+      authorize.mockImplementation(async () => ({ type: "oauth_callback", status: "success" }));
+      const finishes: (() => void)[] = [];
+      discover.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finishes.push(() => resolve({ success: true, message: "Discovered" }));
+          }),
+      );
+      renderWithRouter(<Servers />);
+      const button = await screen.findByRole("button", { name: "Authorize Test Server 0" });
+      await user.click(button);
+      await waitFor(() => expect(discover).toHaveBeenCalledOnce());
+      const firstSignal = discover.mock.calls[0][1]!;
+      await waitFor(() => expect(button).toBeEnabled());
+      await user.click(button);
+      await waitFor(() => expect(discover).toHaveBeenCalledTimes(2));
+      expect(firstSignal.aborted).toBe(true);
+      expect(discover.mock.calls[1][1]!.aborted).toBe(false);
+      // Even if transport ignores cancellation, late cleanup must not release newer work.
+      await act(async () => finishes[0]());
+      await user.click(screen.getByRole("button", { name: "Actions for Test Server 0" }));
+      expect(
+        await screen.findByRole("menuitem", { name: /Refreshing Test Server 0/i }),
+      ).toHaveAttribute("aria-disabled", "true");
+      await act(async () => finishes[1]());
+      await waitFor(() =>
+        expect(screen.getByRole("menuitem", { name: /^Refresh$/i })).not.toHaveAttribute(
+          "aria-disabled",
+          "true",
+        ),
+      );
+    });
+
+    it("releases authorization before stalled discovery and ignores the superseded refresh", async () => {
+      const user = userEvent.setup();
+      const { authorize, discover } = setupOAuth();
+      let firstSignal!: AbortSignal;
+      let cancelRetry!: () => void;
+      let finishDiscovery!: () => void;
+      authorize
+        .mockImplementationOnce(async (_id, _popup, signal) => {
+          firstSignal = signal!;
+          return { type: "oauth_callback", status: "success" };
+        })
+        .mockImplementationOnce(
+          () =>
+            new Promise((_, reject) => {
+              cancelRetry = () => reject(new OAuthCancelledError());
+            }),
+        );
+      discover.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishDiscovery = () => resolve({ success: true, message: "Discovered" });
+          }),
+      );
+      renderWithRouter(<Servers />);
+      const button = await screen.findByRole("button", { name: "Authorize Test Server 0" });
+      await user.click(button);
+      await waitFor(() => expect(discover).toHaveBeenCalledOnce());
+      await waitFor(() => expect(button).toBeEnabled());
+      await user.click(button);
+      expect(authorize).toHaveBeenCalledTimes(2);
+      expect(firstSignal.aborted).toBe(true);
+      const detailReads = () =>
+        vi.mocked(api.get).mock.calls.filter(([path]) => path === "/v1/mcp-servers/server-0")
+          .length;
+      const readsBeforeCompletion = detailReads();
+      await user.click(screen.getByRole("button", { name: "Actions for Test Server 0" }));
+      expect(await screen.findByRole("menuitem", { name: /^Refresh$/i })).not.toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+      await user.keyboard("{Escape}");
+      await act(async () => finishDiscovery());
+      expect(detailReads()).toBe(readsBeforeCompletion);
+      expect(button).toBeDisabled();
+      await act(async () => cancelRetry());
+      expect(button).toBeEnabled();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Actions for Test Server 0" }));
+      expect(await screen.findByRole("menuitem", { name: /^Refresh$/i })).not.toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+    });
+
+    it("releases a timed-out attempt and retries from the existing failure dialog", async () => {
+      const user = userEvent.setup();
+      const { authorize, discover } = setupOAuth();
+      let expire!: () => void;
+      authorize.mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            expire = () => reject(new OAuthTimeoutError());
+          }),
+      );
+      renderWithRouter(<Servers />);
+      const button = await screen.findByRole("button", { name: "Authorize Test Server 0" });
+      await user.click(button);
+      expect(button).toBeDisabled();
+      await act(async () => expire());
+      const dialog = screen.getByRole("dialog", {
+        name: "OAuth authorization failed for Test Server 0",
+      });
+      expect(
+        within(dialog).getByText(
+          "Authorization timed out. If you are still signing in, finish in the authorization window and refresh this page. Otherwise, try again.",
+        ),
+      ).toBeVisible();
+      expect(button).toBeEnabled();
+      expect(discover).not.toHaveBeenCalled();
+      await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+      await waitFor(() =>
+        expect(discover).toHaveBeenCalledWith("server-0", expect.any(AbortSignal)),
+      );
+      expect(authorize).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    it("allows retry after an attempt started in the drawer times out after the drawer closes", async () => {
+      const user = userEvent.setup();
+      const { authorize } = setupOAuth();
+      let expire!: () => void;
+      let signal!: AbortSignal;
+      authorize.mockImplementationOnce((_id, _popup, attemptSignal) => {
+        signal = attemptSignal!;
+        return new Promise((_, reject) => {
+          expire = () => reject(new OAuthTimeoutError());
+        });
+      });
+      renderWithRouter(<Servers />, "/app/servers?selected=server-0");
+      const details = await screen.findByRole("region", { name: /Test Server 0/i });
+      await user.click(await screen.findByRole("tab", { name: "Components" }));
+      await user.click(
+        await within(details).findByRole("button", { name: "Authorize Test Server 0" }),
+      );
+      await user.click(within(details).getByRole("button", { name: "Close MCP server details" }));
+      const row = screen.getByRole("row", { name: /Test Server 0/ });
+      expect(within(row).getByRole("button", { name: "Authorize Test Server 0" })).toBeDisabled();
+      expect(signal.aborted).toBe(false);
+      await act(async () => expire());
+      const dialog = screen.getByRole("dialog", {
+        name: "OAuth authorization failed for Test Server 0",
+      });
+      await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+      expect(authorize).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole("region", { name: /Test Server 0/i })).not.toBeInTheDocument();
+    });
+
+    it.each(["success", "failure"])(
+      "aborts on unmount and ignores late %s before starting discovery",
+      async (outcome) => {
+        const user = userEvent.setup();
+        const { authorize, discover } = setupOAuth();
+        let finish!: () => void;
+        let signal!: AbortSignal;
+        authorize.mockImplementationOnce((_id, _popup, attemptSignal) => {
+          signal = attemptSignal!;
+          // Deliberately ignore abort to exercise the page's stale-result guard.
+          return new Promise((resolve, reject) => {
+            finish = () =>
+              outcome === "success"
+                ? resolve({ type: "oauth_callback", status: "success" })
+                : reject(new OAuthTimeoutError());
+          });
+        });
+        const { unmount } = renderWithRouter(<Servers />);
+        await user.click(await screen.findByRole("button", { name: "Authorize Test Server 0" }));
+        expect(signal.aborted).toBe(false);
+        unmount();
+        expect(signal.aborted).toBe(true);
+        await act(async () => finish());
+        expect(discover).not.toHaveBeenCalled();
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      },
+    );
 
     it("retries directly from the failure dialog", async () => {
       const user = userEvent.setup();

@@ -55,6 +55,17 @@ export class OAuthAuthorizationError extends Error {
   }
 }
 
+/** No callback arrived before the authorization deadline. */
+export class OAuthTimeoutError extends OAuthAuthorizationError {
+  constructor() {
+    super(
+      "authorization_timeout",
+      "Authorization timed out. If you are still signing in, finish in the authorization window and refresh this page. Otherwise, try again.",
+    );
+    this.name = "OAuthTimeoutError";
+  }
+}
+
 /** The user closed the OAuth popup. Typed so callers can stay quiet about it. */
 export class OAuthCancelledError extends Error {
   constructor() {
@@ -70,6 +81,9 @@ export class OAuthPopupBlockedError extends Error {
     this.name = "OAuthPopupBlockedError";
   }
 }
+
+// Bound the entire flow, including a stalled nonce or a popup that never reports back.
+export const OAUTH_AUTHORIZATION_TIMEOUT_MS = 3 * 60_000;
 
 // Providers that send Cross-Origin-Opener-Policy (e.g. Stripe) sever the popup
 // from this page: `window.opener` is null in the popup, so no postMessage
@@ -89,16 +103,27 @@ const OAUTH_STATUS_READ_TIMEOUT_MS = 5_000;
  * `unknown` when the lookup itself failed, which says nothing about the token,
  * so it counts as unavailable (same as useOAuthStatuses).
  */
-async function readOAuthTokenStatus(id: string): Promise<OAuthUserTokenStatus | null> {
+async function readOAuthTokenStatus(
+  id: string,
+  signal: AbortSignal,
+): Promise<OAuthUserTokenStatus | null> {
+  const read = new AbortController();
+  const timeout = setTimeout(() => read.abort(), OAUTH_STATUS_READ_TIMEOUT_MS);
+  const abort = () => {
+    clearTimeout(timeout);
+    read.abort();
+  };
+  if (signal.aborted) abort();
+  else signal.addEventListener("abort", abort, { once: true });
   try {
-    const { statuses } = await getOAuthStatuses(
-      [id],
-      AbortSignal.timeout(OAUTH_STATUS_READ_TIMEOUT_MS),
-    );
+    const { statuses } = await getOAuthStatuses([id], read.signal);
     const tokenStatus = statuses[id]?.user_token_status;
     return tokenStatus && tokenStatus.status !== "unknown" ? tokenStatus : null;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timeout);
+    signal.removeEventListener("abort", abort);
   }
 }
 
@@ -111,15 +136,18 @@ function authorizedSince(baseline: OAuthUserTokenStatus, current: OAuthUserToken
 // One live attempt per gateway. A new trigger ends the pending one as cancelled,
 // so retrying after closing the popup doesn't wait out the severed-popup grace period.
 const activeOAuthAttempts = new Map<string, () => void>();
+// Timeout leaves sign-in undisturbed; only an explicit retry closes that popup.
+const timedOutOAuthPopups = new Map<string, Window>();
 
 function openOAuthAuthorizationPopup(): Window {
   const width = 600;
   const height = 700;
   const left = window.screenX + (window.outerWidth - width) / 2;
   const top = window.screenY + (window.outerHeight - height) / 2;
+  // A fresh window prevents older callbacks and other servers from sharing a popup.
   const authWindow = window.open(
     "",
-    "oauth_authorization",
+    "_blank",
     `width=${width},height=${height},left=${left},top=${top},toolbar=no,location=no,status=no,menubar=no,scrollbars=yes,resizable=yes`,
   );
 
@@ -297,9 +325,10 @@ export const serversApi = {
   // prettier-ignore
   fetchToolsAfterOAuth: ( // pragma: allowlist secret
     id: string,
+    signal?: AbortSignal,
   ): Promise<{ success: boolean; message: string }> => {
     const validId = validateServerId(id);
-    return api.post(`/oauth/fetch-tools/${validId}`);
+    return api.post(`/oauth/fetch-tools/${validId}`, undefined, { signal });
   },
 
   /**
@@ -328,14 +357,24 @@ export const serversApi = {
    * doing the fetch before window.open() would lose the "opened from a user
    * gesture" status popup blockers require.
    *
-   * Returns a Promise that resolves on success or rejects on error / cancellation.
+   * Resolves on success; rejects on failure, cancellation, or the overall deadline.
+   * Aborting the optional signal cancels the attempt and closes its popup.
    */
   triggerOAuthAuthorization: (
     id: string,
     existingAuthWindow?: Window,
+    signal?: AbortSignal,
   ): Promise<OAuthCallbackResult> => {
     const validId = validateServerId(id);
+    if (signal?.aborted) return Promise.reject(new OAuthCancelledError());
     activeOAuthAttempts.get(validId)?.();
+    const timedOutPopup = timedOutOAuthPopups.get(validId);
+    timedOutOAuthPopups.delete(validId);
+    try {
+      timedOutPopup?.close();
+    } catch {
+      // COOP isolation may prevent access to the retained popup.
+    }
 
     return new Promise((resolve, reject) => {
       const authWindow = existingAuthWindow ?? openOAuthAuthorizationPopup();
@@ -345,117 +384,122 @@ export const serversApi = {
       }
 
       let settled = false;
+      // The consumed authorize nonce identifies this popup across opener isolation.
+      let attemptId: string | undefined;
+      let channel: BroadcastChannel | undefined;
+      let closePollTimeout: ReturnType<typeof setTimeout> | undefined;
+      const requests = new AbortController();
 
       const cleanup = () => {
         window.removeEventListener("message", messageHandler);
+        signal?.removeEventListener("abort", cancel);
         channel?.close();
         clearInterval(pollInterval);
-        if (activeOAuthAttempts.get(validId) === supersede) activeOAuthAttempts.delete(validId);
+        clearTimeout(closePollTimeout);
+        clearTimeout(authorizationTimeout);
+        requests.abort();
+        if (activeOAuthAttempts.get(validId) === cancel) activeOAuthAttempts.delete(validId);
       };
 
-      const supersede = () => {
+      const settle = (result: OAuthCallbackResult | Error, closePopup = false) => {
         if (settled) return;
         settled = true;
         cleanup();
-        reject(new OAuthCancelledError());
+        if (result instanceof OAuthTimeoutError) timedOutOAuthPopups.set(validId, authWindow);
+        if (closePopup) {
+          try {
+            authWindow.close();
+          } catch {
+            // Opener isolation may prevent access to the old popup.
+          }
+        }
+        if (result instanceof Error) reject(result);
+        else resolve(result);
       };
-      activeOAuthAttempts.set(validId, supersede);
+      const cancel = () => settle(new OAuthCancelledError(), true);
 
       const messageHandler = (event: MessageEvent) => {
-        // Verify the message came from our specific popup rather than checking
-        // origin, which breaks when the React dev server (e.g. :3000) and the
-        // API server (e.g. :8000) run on different ports — the popup ends up on
-        // the API origin so event.origin !== window.location.origin.
+        // Match this attempt's popup, including when dev and API origins differ.
         if (event.source !== authWindow) return;
         const data = event.data as OAuthCallbackResult;
         if (!data || data.type !== "oauth_callback") return;
-        if (settled) return;
-        settled = true;
-        cleanup();
-        if (data.status === "success") {
-          resolve(data);
-        } else {
-          reject(new OAuthAuthorizationError(data.error, data.errorDescription, data));
-        }
+        settle(
+          data.status === "success"
+            ? data
+            : new OAuthAuthorizationError(data.error, data.errorDescription, data),
+        );
       };
 
       window.addEventListener("message", messageHandler);
 
       // Failures reported by a popup whose opener was severed (see above).
-      let channel: BroadcastChannel | undefined;
       try {
         channel = new BroadcastChannel(OAUTH_CALLBACK_CHANNEL);
         channel.onmessage = (event: MessageEvent) => {
           const data = event.data as OAuthCallbackResult;
-          if (!data || data.type !== "oauth_callback" || data.status !== "error") return;
-          if (settled) return;
-          settled = true;
-          cleanup();
-          reject(new OAuthAuthorizationError(data.error, data.errorDescription, data));
+          if (
+            !data ||
+            data.type !== "oauth_callback" ||
+            data.status !== "error" ||
+            !attemptId ||
+            data.attemptId !== attemptId
+          )
+            return;
+          settle(new OAuthAuthorizationError(data.error, data.errorDescription, data));
         };
       } catch {
         // No BroadcastChannel: severed-popup failures fall back to "cancelled".
       }
 
-      // Token state before the flow starts, awaited before the popup navigates
-      // so it can't already include this attempt.
+      // Read before navigation so the baseline can't already include this attempt.
       let baseline: OAuthUserTokenStatus | null = null;
-
-      // The popup reads as closed: either the user closed it, or the provider's
-      // COOP cut it loose mid-flow. Tell them apart by whether the token changed.
+      let closeDeadline = 0;
       const settleAfterClose = async () => {
         const before = baseline;
-        const deadline = Date.now() + OAUTH_CLOSED_GRACE_MS;
-        while (!settled) {
-          // Without a baseline an old valid token can't be told from a new one.
-          if (before && authorizedSince(before, await readOAuthTokenStatus(validId))) {
-            if (settled) return;
-            settled = true;
-            cleanup();
-            resolve({ type: "oauth_callback", status: "success", gatewayId: validId });
-            return;
-          }
-          if (!before || Date.now() >= deadline) break;
-          await new Promise((r) => setTimeout(r, OAUTH_CLOSED_POLL_MS));
-        }
+        const current = before ? await readOAuthTokenStatus(validId, requests.signal) : null;
         if (settled) return;
-        settled = true;
-        cleanup();
-        reject(new OAuthCancelledError());
+        if (before && authorizedSince(before, current)) {
+          settle({ type: "oauth_callback", status: "success", gatewayId: validId });
+        } else if (!before || Date.now() >= closeDeadline) {
+          settle(new OAuthCancelledError());
+        } else {
+          closePollTimeout = setTimeout(() => void settleAfterClose(), OAUTH_CLOSED_POLL_MS);
+        }
       };
 
-      // Detect when the popup closes without a result message.
-      // 1 s is fast enough to feel responsive while not burning cycles.
       let closing = false;
       const pollInterval = setInterval(() => {
         if (authWindow.closed && !settled && !closing) {
           closing = true;
+          closeDeadline = Date.now() + OAUTH_CLOSED_GRACE_MS;
           void settleAfterClose();
         }
       }, 1000);
+      // Release the UI without interrupting an SSO/MFA flow still active in the popup.
+      const authorizationTimeout = setTimeout(
+        () => settle(new OAuthTimeoutError()),
+        OAUTH_AUTHORIZATION_TIMEOUT_MS,
+      );
+      activeOAuthAttempts.set(validId, cancel);
+      signal?.addEventListener("abort", cancel, { once: true });
 
       const nonceRequest = api
-        // {} — not omitted — so this isn't a Content-Type: application/json
-        // POST with a truly empty body, which Fastify's default JSON parser
-        // rejects with FST_ERR_CTP_EMPTY_JSON_BODY before the route handler
-        // (or even sessionAuth) ever runs. Same reasoning as /auth/logout.
-        .post<{ nonce: string }>("/oauth/authorize-nonce", {});
-      // Read the baseline alongside the nonce request rather than after it, so
-      // the popup isn't left blank for an extra round-trip.
-      const baselineRead = readOAuthTokenStatus(validId);
+        // Send {} so Fastify doesn't reject an empty application/json POST.
+        .post<{ nonce: string }>("/oauth/authorize-nonce", {}, { signal: requests.signal });
+      const baselineRead = readOAuthTokenStatus(validId, requests.signal);
 
       nonceRequest
         .then(async ({ nonce }) => {
+          attemptId = nonce;
           baseline = await baselineRead;
           if (settled || authWindow.closed) return;
           authWindow.location.href = `/oauth/authorize/${validId}?popup=true&nonce=${encodeURIComponent(nonce)}`;
         })
         .catch((err: unknown) => {
-          if (settled) return;
-          settled = true;
-          cleanup();
-          authWindow.close();
-          reject(err instanceof Error ? err : new Error("Failed to start OAuth authorization"));
+          settle(
+            err instanceof Error ? err : new Error("Failed to start OAuth authorization"),
+            true,
+          );
         });
     });
   },
@@ -464,6 +508,7 @@ export const serversApi = {
 export interface OAuthCallbackResult {
   type: "oauth_callback";
   status: "success" | "error";
+  attemptId?: string;
   gatewayId?: string;
   gatewayName?: string;
   error?: string;

@@ -847,7 +847,7 @@ export function useMCPServerForm(
           type: "error",
           message:
             oauthError instanceof OAuthAuthorizationError
-              ? oauthAuthorizationErrorMessage(intl, oauthError)
+              ? oauthAuthorizationErrorMessage(intl, oauthError, "setup")
               : intl.formatMessage({
                   id:
                     oauthError instanceof OAuthPopupBlockedError

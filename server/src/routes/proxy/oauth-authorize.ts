@@ -72,7 +72,10 @@ interface AuthorizeQuerystring {
 export default async function oauthAuthorizeProxyRoute(fastify: FastifyInstance): Promise<void> {
   fastify.get<{ Params: AuthorizeParams; Querystring: AuthorizeQuerystring }>(
     "/oauth/authorize/:gatewayId",
-    { preHandler: fastify.sessionAuth, onSend: htmlizeOAuthPopupErrors },
+    {
+      preHandler: fastify.sessionAuth,
+      onSend: htmlizeOAuthPopupErrors,
+    },
     async (
       request: FastifyRequest<{ Params: AuthorizeParams; Querystring: AuthorizeQuerystring }>,
       reply: FastifyReply,
@@ -114,6 +117,7 @@ export default async function oauthAuthorizeProxyRoute(fastify: FastifyInstance)
             response.headers.get("location"),
             response.headers.getSetCookie(),
             request.log,
+            request.query.nonce,
           ),
         timeoutMs: config.oauthProxyTimeoutMs,
         logLabel: "OAuth authorize",

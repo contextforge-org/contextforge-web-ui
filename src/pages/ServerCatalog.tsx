@@ -13,6 +13,7 @@ import { api, ApiError } from "@/api/client";
 import {
   OAuthAuthorizationError,
   OAuthCancelledError,
+  OAuthTimeoutError,
   OAuthPopupBlockedError,
   serversApi,
 } from "@/api/servers";
@@ -370,12 +371,16 @@ function CatalogPageLayout({
 }
 
 // Preserve popup-blocker guidance and use safe localized provider error mappings.
-function catalogOAuthErrorMessage(intl: IntlShape, error: unknown): string {
+function catalogOAuthErrorMessage(
+  intl: IntlShape,
+  error: unknown,
+  context: "authorization" | "setup" = "authorization",
+): string {
   if (error instanceof OAuthPopupBlockedError) {
     return intl.formatMessage({ id: "mcpServer.catalog.oauth.popupBlocked" });
   }
   if (error instanceof OAuthAuthorizationError) {
-    return oauthAuthorizationErrorMessage(intl, error);
+    return oauthAuthorizationErrorMessage(intl, error, context);
   }
   return intl.formatMessage({ id: "mcpServer.catalog.oauth.authorizationError" });
 }
@@ -912,7 +917,7 @@ export function ServerCatalog() {
         setOAuthFormNotification({
           id: `oauth:${oauthServer.id}`,
           type: "info",
-          message: catalogOAuthErrorMessage(intl, error),
+          message: catalogOAuthErrorMessage(intl, error, "setup"),
         });
         return false;
       }
@@ -949,7 +954,7 @@ export function ServerCatalog() {
         if (discovered) openExposure(gatewayId, { flow });
         return true;
       } catch (error) {
-        authWindow.close();
+        if (!(error instanceof OAuthTimeoutError)) authWindow.close();
         if (flow !== foregroundFlow.current) return false;
         // Closing the popup is a deliberate user action, not a failure:
         // stay quiet so the form stays open for a retry (mirroring the MCP
@@ -958,7 +963,7 @@ export function ServerCatalog() {
         setOAuthFormNotification({
           id: `oauth:${oauthServer.id}`,
           type: "info",
-          message: catalogOAuthErrorMessage(intl, error),
+          message: catalogOAuthErrorMessage(intl, error, "setup"),
         });
         return false;
       } finally {

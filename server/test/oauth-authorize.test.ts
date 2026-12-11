@@ -35,6 +35,21 @@ beforeAll(async () => {
       headers: req.headers,
     };
 
+    if (req.url?.startsWith("/oauth/authorize/invalid-location")) {
+      res.writeHead(302, { location: "https://[invalid" });
+      res.end();
+      return;
+    }
+
+    if (req.url?.startsWith("/oauth/authorize/short-binding")) {
+      res.writeHead(302, {
+        location: "https://idp.example.com/authorize?state=popup.test",
+        "set-cookie": `${bindingName}=sample; Max-Age=60; Path=/oauth/callback`,
+      });
+      res.end();
+      return;
+    }
+
     // mcpgateway's transaction-binding cookie round trip (lib/oauth-binding.ts).
     if (req.url?.startsWith("/oauth/authorize/with-binding")) {
       res.writeHead(302, {
@@ -451,6 +466,39 @@ describe("OAuth transaction binding (mcp-context-forge#7833)", () => {
       headers: { cookie },
     });
     expect(setex).toHaveBeenCalledWith(expect.stringContaining(bindingName), 300, "sample");
+    expect(setex).toHaveBeenCalledWith(
+      expect.stringContaining(":oauth-popup-attempt:"),
+      300,
+      nonce,
+    );
+  });
+
+  it("uses the binding cookie's shorter TTL for popup correlation too", async () => {
+    const app = await buildApp();
+    const { cookie, sessionId } = await seedSession(app);
+    const nonce = await mintNonce(app, sessionId);
+    const setex = vi.spyOn(app.redis, "setex");
+    const response = await app.fastify.inject({
+      url: `/oauth/authorize/short-binding?nonce=${nonce}`,
+      headers: { cookie },
+    });
+    expect(response.statusCode).toBe(302);
+    expect(setex).toHaveBeenCalledWith(expect.stringContaining(bindingName), 60, "sample");
+    expect(setex).toHaveBeenCalledWith(expect.stringContaining(":oauth-popup-attempt:"), 60, nonce);
+  });
+
+  it("forwards a malformed upstream Location without breaking the redirect", async () => {
+    const app = await buildApp();
+    const { cookie, sessionId } = await seedSession(app);
+    const nonce = await mintNonce(app, sessionId);
+    const setex = vi.spyOn(app.redis, "setex");
+    const response = await app.fastify.inject({
+      url: `/oauth/authorize/invalid-location?nonce=${nonce}`,
+      headers: { cookie },
+    });
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe("https://[invalid");
+    expect(setex).not.toHaveBeenCalled();
   });
 
   it("answers a Redis failure while storing the binding with the popup's 502 page", async () => {
